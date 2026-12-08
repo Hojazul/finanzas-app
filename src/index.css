@@ -1,0 +1,94 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f7f8fa;
+  --surface: #ffffff;
+  --surface-subtle: #f0f2f5;
+  --border: #e4e7ec;
+  --border-strong: #d0d5dd;
+  --ink: #0f1728;
+  --ink-muted: #475467;
+  --ink-subtle: #667085;
+  --accent: #0a5c43;
+  --accent-hover: #084a36;
+  --accent-ink: #ffffff;
+  --accent-soft: #e7f3ef;
+  --positive: #067647;
+  --positive-soft: #ecfdf3;
+  --negative: #b42318;
+  --negative-soft: #fef3f2;
+  --warning: #b54708;
+  --warning-soft: #fffaeb;
+}
+
+html.dark {
+  --bg: #0b0d10;
+  --surface: #13161b;
+  --surface-subtle: #1b1f26;
+  --border: #252a33;
+  --border-strong: #343b46;
+  --ink: #f2f4f7;
+  --ink-muted: #98a2b3;
+  --ink-subtle: #667085;
+  --accent: #2fa882;
+  --accent-hover: #3bc096;
+  --accent-ink: #062118;
+  --accent-soft: rgba(47, 168, 130, 0.14);
+  --positive: #32d583;
+  --positive-soft: rgba(50, 213, 131, 0.12);
+  --negative: #f97066;
+  --negative-soft: rgba(249, 112, 102, 0.12);
+  --warning: #fdb022;
+  --warning-soft: rgba(253, 176, 34, 0.12);
+}
+
+@theme {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-subtle: var(--ink-subtle);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-positive: var(--positive);
+  --color-positive-soft: var(--positive-soft);
+  --color-negative: var(--negative);
+  --color-negative-soft: var(--negative-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--bg);
+    color: var(--ink);
+    margin: 0;
+  }
+
+  ::selection {
+    background-color: var(--accent-soft);
+    color: var(--accent);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
