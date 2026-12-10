@@ -5,8 +5,6 @@ import {
   CreditCard,
   Bell,
   Plus,
-  TrendingUp,
-  TrendingDown,
   AlertTriangle,
   ArrowRight,
   ArrowLeftRight,
@@ -17,6 +15,8 @@ import {
   X,
   ChevronDown,
   ChevronUp,
+  Link2,
+  HandCoins,
 } from 'lucide-react'
 import {
   formatUSDT,
@@ -39,6 +39,7 @@ export default function Dashboard({
   onAddAccount,
   onUpdateAccount,
   onDeleteAccount,
+  onReassignOrphans,
   onNavigate,
 }) {
   const [showNewAccount, setShowNewAccount] = useState(false)
@@ -54,21 +55,30 @@ export default function Dashboard({
   const [savingAccId, setSavingAccId] = useState(null)
   const [confirmDeleteAccId, setConfirmDeleteAccId] = useState(null)
   const [deletingAccId, setDeletingAccId] = useState(null)
+  const [orphanTargetId, setOrphanTargetId] = useState('')
+  const [reassigning, setReassigning] = useState(false)
 
   const [period, setPeriod] = useState('month') // 'day' | 'week' | 'month'
 
   useLockBodyScroll(showManageAccounts)
 
   useEffect(() => {
+    if (data.accounts.length > 0 && !orphanTargetId) {
+      const vesAcc = data.accounts.find((a) => a.currency === 'VES') || data.accounts[0]
+      setOrphanTargetId(vesAcc.id)
+    }
+  }, [data.accounts, orphanTargetId])
+
+  useEffect(() => {
     if (!showManageAccounts) return
     const onKey = (e) => {
-      if (e.key === 'Escape' && !deletingAccId && !savingAccId) {
+      if (e.key === 'Escape' && !deletingAccId && !savingAccId && !reassigning) {
         setShowManageAccounts(false)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [showManageAccounts, deletingAccId, savingAccId])
+  }, [showManageAccounts, deletingAccId, savingAccId, reassigning])
 
   const showSkeleton =
     loadingData &&
@@ -98,8 +108,6 @@ export default function Dashboard({
     0
   )
 
-  const availableFreeUSDT = totalAccountsUSDT - totalSavingsUSDT
-
   const pendingDebts = data.debts.filter(
     (d) => d.status !== 'paid' && (d.direction || 'payable') === 'payable'
   )
@@ -122,6 +130,20 @@ export default function Dashboard({
     .filter((d) => d.daysLeft !== null && d.daysLeft <= 7)
     .sort((a, b) => a.daysLeft - b.daysLeft)
 
+  // Conteo de movimientos asociados por cuenta y huérfanos
+  const getAccountMovementCount = (accId) => {
+    const txCount = data.transactions.filter(
+      (t) => t.account_id === accId || t.target_account_id === accId
+    ).length
+    const dpCount = data.debt_payments.filter((p) => p.account_id === accId).length
+    return txCount + dpCount
+  }
+
+  const orphanCount =
+    data.transactions.filter((t) => !t.account_id).length +
+    data.debt_payments.filter((p) => !p.account_id).length
+
+  // Estadísticas del período: Gastos por categoría + resumen neto
   const today = todayISO()
   const nowDate = new Date(today + 'T00:00:00')
   const filteredTx = data.transactions.filter((tx) => {
@@ -137,13 +159,26 @@ export default function Dashboard({
     .filter((t) => t.type === 'income')
     .reduce((s, t) => s + Number(t.amount_usdt || 0), 0)
 
-  const periodExpenseUSDT = filteredTx
-    .filter((t) => t.type === 'expense')
-    .reduce((s, t) => s + Number(t.amount_usdt || 0), 0)
-
+  const expenseTxs = filteredTx.filter((t) => t.type === 'expense')
+  const periodExpenseUSDT = expenseTxs.reduce((s, t) => s + Number(t.amount_usdt || 0), 0)
   const periodNetUSDT = periodIncomeUSDT - periodExpenseUSDT
-  const flowTotal = periodIncomeUSDT + periodExpenseUSDT
-  const incomePct = flowTotal > 0 ? (periodIncomeUSDT / flowTotal) * 100 : 50
+
+  const categoryTotals = Object.values(
+    expenseTxs.reduce((acc, tx) => {
+      const cat = data.categories.find((c) => c.id === tx.category_id)
+      const key = cat?.id || 'sin-categoria'
+      if (!acc[key]) {
+        acc[key] = {
+          id: key,
+          name: cat?.name || 'Sin categoría',
+          color: cat?.color || '#667085',
+          amountUSDT: 0,
+        }
+      }
+      acc[key].amountUSDT += Number(tx.amount_usdt || 0)
+      return acc
+    }, {})
+  ).sort((a, b) => b.amountUSDT - a.amountUSDT)
 
   const handleCreateAccount = async (e) => {
     e.preventDefault()
@@ -165,15 +200,15 @@ export default function Dashboard({
 
   if (showSkeleton) {
     return (
-      <div className="space-y-6 animate-pulse" aria-busy="true" aria-label="Cargando resumen financiero">
+      <div className="space-y-5 animate-pulse" aria-busy="true" aria-label="Cargando resumen financiero">
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           <div className="rounded-2xl border border-border bg-surface p-6 lg:col-span-7">
             <div className="h-4 w-28 rounded bg-surface-subtle" />
             <div className="mt-4 h-10 w-48 rounded-lg bg-surface-subtle" />
             <div className="mt-2 h-4 w-32 rounded bg-surface-subtle" />
-            <div className="mt-6 flex gap-2 border-t border-border pt-4">
-              <div className="h-8 w-36 rounded-xl bg-surface-subtle" />
-              <div className="h-8 w-28 rounded-xl bg-surface-subtle" />
+            <div className="mt-6 space-y-3 border-t border-border pt-4">
+              <div className="h-10 rounded-lg bg-surface-subtle" />
+              <div className="h-10 rounded-lg bg-surface-subtle" />
             </div>
           </div>
           <div className="divide-y divide-border rounded-2xl border border-border bg-surface lg:col-span-5">
@@ -202,7 +237,7 @@ export default function Dashboard({
             type="button"
             onClick={() => setShowReminders((prev) => !prev)}
             aria-expanded={showReminders}
-            className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-surface-subtle/50 rounded-xl"
+            className="flex w-full items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-left transition hover:bg-surface-subtle/50"
           >
             <div className="flex min-w-0 items-center gap-2.5">
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
@@ -299,33 +334,70 @@ export default function Dashboard({
         </section>
       )}
 
-      {/* Bloque superior asimétrico: Disponible Libre + Métricas secundarias */}
+      {/* Bloque superior: Saldo Total + Cuentas y billeteras (izq) | Compromisos (der) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Balance Protagonista */}
-        <section className="flex flex-col justify-between rounded-2xl border border-border bg-surface p-6 lg:col-span-7">
+        {/* Saldo total y Cuentas unificados */}
+        <section className="flex flex-col justify-between rounded-2xl border border-border bg-surface p-5 sm:p-6 lg:col-span-7">
           <div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-ink-muted">Disponible libre</span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-0.5 text-[11px] font-medium text-accent">
-                <Wallet className="h-3 w-3" />
-                Liquidez neta
-              </span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-ink-muted">Saldo total en cuentas</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingAccId(null)
+                  setConfirmDeleteAccId(null)
+                  setShowNewAccount(false)
+                  setShowManageAccounts(true)
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface-subtle px-2.5 py-1 text-xs font-medium text-ink transition hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <SlidersHorizontal className="h-3 w-3" />
+                Gestionar
+              </button>
             </div>
 
-            <p className="mt-3 text-3xl font-bold tracking-tight tabular-nums text-ink sm:text-4xl">
-              {formatPrimary(availableFreeUSDT)}
+            <p className="mt-2 text-3xl font-bold tracking-tight tabular-nums text-ink sm:text-4xl">
+              {formatPrimary(totalAccountsUSDT)}
             </p>
             <p className="mt-1 font-mono text-sm tabular-nums text-ink-muted">
-              {formatSecondary(availableFreeUSDT)}
+              {formatSecondary(totalAccountsUSDT)}
             </p>
-            {availableFreeUSDT < -0.005 && (
-              <p className="mt-2 text-xs text-warning">
-                Has usado {formatPrimary(Math.abs(availableFreeUSDT))} de tus apartados de ahorro.
-              </p>
-            )}
+
+            {/* Lista limpia de Cuentas y billeteras */}
+            <div className="mt-5 border-t border-border pt-3">
+              {data.accounts.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border py-5 text-center text-xs text-ink-subtle">
+                  Agrega tu primera cuenta desde <strong>Gestionar</strong>.
+                </div>
+              ) : (
+                <div className="divide-y divide-border">
+                  {data.accounts.map((acc) => (
+                    <div
+                      key={acc.id}
+                      className="flex items-center justify-between gap-2 py-2.5 first:pt-1 last:pb-1"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-ink">{acc.name}</p>
+                        <p className="text-[11px] text-ink-subtle">{acc.currency}</p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className="text-sm font-semibold tabular-nums text-ink">
+                          {formatCurrency(acc.balance, acc.currency)}
+                        </p>
+                        {acc.currency === 'VES' && (
+                          <p className="font-mono text-[11px] tabular-nums text-ink-subtle">
+                            ≈ {formatUSDT(toUSDT(acc.balance, 'VES', rate))}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-border pt-4">
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">
             <button
               type="button"
               onClick={() => onNavigate('movements')}
@@ -345,27 +417,12 @@ export default function Dashboard({
           </div>
         </section>
 
-        {/* Métricas secundarias agrupadas */}
+        {/* Compromisos: Ahorros, Deudas por pagar, Por cobrar */}
         <div className="flex flex-col justify-between divide-y divide-border rounded-2xl border border-border bg-surface lg:col-span-5">
-          <div className="flex items-center justify-between px-5 py-4">
-            <div>
-              <p className="text-xs font-medium text-ink-muted">Saldo total en cuentas</p>
-              <p className="mt-0.5 text-lg font-bold tabular-nums text-ink">
-                {formatPrimary(totalAccountsUSDT)}
-              </p>
-              <p className="font-mono text-[11px] tabular-nums text-ink-subtle">
-                {formatSecondary(totalAccountsUSDT)}
-              </p>
-            </div>
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-surface-subtle text-ink-muted">
-              <Wallet className="h-4 w-4" />
-            </div>
-          </div>
-
           <button
             type="button"
             onClick={() => onNavigate('savings')}
-            className="flex w-full items-center justify-between px-5 py-4 text-left transition hover:bg-surface-subtle/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+            className="flex w-full items-center justify-between rounded-t-2xl px-5 py-4 text-left transition hover:bg-surface-subtle/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
           >
             <div>
               <p className="text-xs font-medium text-ink-muted">En ahorros y metas</p>
@@ -384,88 +441,60 @@ export default function Dashboard({
           <button
             type="button"
             onClick={() => onNavigate('debts')}
-            className="flex w-full items-center justify-between rounded-b-2xl px-5 py-4 text-left transition hover:bg-surface-subtle/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+            className="flex w-full items-center justify-between px-5 py-4 text-left transition hover:bg-surface-subtle/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
           >
             <div>
-              <p className="text-xs font-medium text-ink-muted">Deudas pendientes</p>
+              <p className="text-xs font-medium text-ink-muted">Deudas por pagar</p>
               <p className="mt-0.5 text-lg font-bold tabular-nums text-ink">
                 {formatPrimary(totalDebtsUSDT)}
               </p>
               <p className="text-[11px] text-ink-subtle">
-                {pendingDebts.length} por pagar
-                {pendingReceivables.length > 0 && (
-                  <span className="font-medium text-positive">
-                    {' '}· Por cobrar: {formatPrimary(totalReceivablesUSDT)}
-                  </span>
-                )}
+                {pendingDebts.length} deuda{pendingDebts.length === 1 ? '' : 's'} pendiente
+                {pendingDebts.length === 1 ? '' : 's'}
               </p>
             </div>
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-negative-soft text-negative">
               <CreditCard className="h-4 w-4" />
             </div>
           </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('debts')}
+            className="flex w-full items-center justify-between rounded-b-2xl px-5 py-4 text-left transition hover:bg-surface-subtle/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+          >
+            <div>
+              <p className="text-xs font-medium text-ink-muted">Préstamos por cobrar</p>
+              <p className="mt-0.5 text-lg font-bold tabular-nums text-ink">
+                {formatPrimary(totalReceivablesUSDT)}
+              </p>
+              <p className="text-[11px] text-ink-subtle">
+                {pendingReceivables.length} cobro{pendingReceivables.length === 1 ? '' : 's'} activo
+                {pendingReceivables.length === 1 ? '' : 's'}
+              </p>
+            </div>
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-positive-soft text-positive">
+              <HandCoins className="h-4 w-4" />
+            </div>
+          </button>
         </div>
       </div>
 
-      {/* Mis Cuentas / Billeteras (arriba, lista limpia sin botones de borrado) */}
+      {/* Gastos por categoría + resumen compacto del período */}
       <section className="rounded-2xl border border-border bg-surface p-5 sm:p-6">
-        <div className="mb-4 flex items-center justify-between gap-2">
-          <h2 className="text-base font-semibold text-ink">Cuentas y billeteras</h2>
-          <button
-            type="button"
-            onClick={() => {
-              setEditingAccId(null)
-              setConfirmDeleteAccId(null)
-              setShowNewAccount(false)
-              setShowManageAccounts(true)
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface-subtle px-3 py-1.5 text-xs font-medium text-ink transition hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            Gestionar
-          </button>
-        </div>
-
-        {data.accounts.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border py-8 text-center text-xs text-ink-subtle">
-            Agrega tu primera cuenta o billetera para comenzar.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 divide-y divide-border sm:grid-cols-2 sm:gap-x-6 sm:divide-y-0">
-            {data.accounts.map((acc) => (
-              <div
-                key={acc.id}
-                className="flex items-center justify-between gap-2 py-3 sm:border-b sm:border-border"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-ink">{acc.name}</p>
-                  <p className="text-xs text-ink-subtle">{acc.currency}</p>
-                </div>
-                <div className="shrink-0 text-right">
-                  <p className="text-sm font-semibold tabular-nums text-ink">
-                    {formatCurrency(acc.balance, acc.currency)}
-                  </p>
-                  {acc.currency === 'VES' && (
-                    <p className="font-mono text-[11px] tabular-nums text-ink-subtle">
-                      ≈ {formatUSDT(toUSDT(acc.balance, 'VES', rate))}
-                    </p>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Flujo del período */}
-      <section className="rounded-2xl border border-border bg-surface p-5 sm:p-6">
-        <div className="mb-5 flex items-center justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-ink">Flujo del período</h2>
-            <p className="text-xs text-ink-subtle">
-              Balance neto:{' '}
+            <h2 className="text-base font-semibold text-ink">¿En qué estás gastando?</h2>
+            <p className="mt-0.5 text-xs tabular-nums text-ink-subtle">
+              Ingresos:{' '}
+              <span className="font-medium text-positive">{formatPrimary(periodIncomeUSDT)}</span>
+              {' · '}
+              Gastos:{' '}
+              <span className="font-medium text-negative">{formatPrimary(periodExpenseUSDT)}</span>
+              {' · '}
+              Neto:{' '}
               <span
-                className={`font-semibold tabular-nums ${
+                className={`font-semibold ${
                   periodNetUSDT >= 0 ? 'text-positive' : 'text-negative'
                 }`}
               >
@@ -474,6 +503,7 @@ export default function Dashboard({
               </span>
             </p>
           </div>
+
           <div className="flex rounded-lg bg-surface-subtle p-0.5 text-xs">
             {[
               { id: 'day', label: 'Hoy' },
@@ -496,55 +526,40 @@ export default function Dashboard({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
-          <div className="rounded-xl bg-surface-subtle/70 p-4">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-positive">
-              <TrendingUp className="h-3.5 w-3.5" />
-              <span>Ingresos</span>
-            </div>
-            <p className="mt-1.5 text-xl font-bold tabular-nums text-ink">
-              {formatPrimary(periodIncomeUSDT)}
-            </p>
-            <p className="font-mono text-[11px] tabular-nums text-ink-subtle">
-              {formatSecondary(periodIncomeUSDT)}
-            </p>
+        {categoryTotals.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border py-8 text-center text-xs text-ink-subtle">
+            No hay gastos registrados en este período.
           </div>
-
-          <div className="rounded-xl bg-surface-subtle/70 p-4">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-negative">
-              <TrendingDown className="h-3.5 w-3.5" />
-              <span>Gastos</span>
-            </div>
-            <p className="mt-1.5 text-xl font-bold tabular-nums text-ink">
-              {formatPrimary(periodExpenseUSDT)}
-            </p>
-            <p className="font-mono text-[11px] tabular-nums text-ink-subtle">
-              {formatSecondary(periodExpenseUSDT)}
-            </p>
+        ) : (
+          <div className="space-y-3">
+            {categoryTotals.slice(0, 6).map((cat) => {
+              const pct =
+                periodExpenseUSDT > 0 ? Math.round((cat.amountUSDT / periodExpenseUSDT) * 100) : 0
+              return (
+                <div key={cat.id} className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="truncate font-medium text-ink">{cat.name}</span>
+                    <span className="shrink-0 tabular-nums text-ink-muted">
+                      <strong className="font-semibold text-ink">
+                        {formatPrimary(cat.amountUSDT)}
+                      </strong>{' '}
+                      <span className="text-[11px] text-ink-subtle">({pct}%)</span>
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle">
+                    <div
+                      className="h-full rounded-full bg-accent transition-all"
+                      style={{ width: `${Math.max(4, pct)}%` }}
+                    />
+                  </div>
+                </div>
+              )
+            })}
           </div>
-        </div>
-
-        <div className="mt-4">
-          <div className="flex h-2 w-full overflow-hidden rounded-full bg-surface-subtle">
-            {flowTotal > 0 ? (
-              <>
-                <div
-                  className="h-full bg-positive transition-all"
-                  style={{ width: `${incomePct}%` }}
-                />
-                <div
-                  className="h-full bg-negative transition-all"
-                  style={{ width: `${100 - incomePct}%` }}
-                />
-              </>
-            ) : (
-              <div className="h-full w-full bg-border" />
-            )}
-          </div>
-        </div>
+        )}
       </section>
 
-      {/* Modal Administrar Cuentas (Editar / Eliminar con confirmación) */}
+      {/* Modal Administrar Cuentas */}
       {showManageAccounts && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
@@ -552,7 +567,7 @@ export default function Dashboard({
           aria-modal="true"
           aria-labelledby="manage-accounts-title"
           onClick={(e) => {
-            if (e.target === e.currentTarget && !deletingAccId && !savingAccId) {
+            if (e.target === e.currentTarget && !deletingAccId && !savingAccId && !reassigning) {
               setShowManageAccounts(false)
             }
           }}
@@ -577,7 +592,7 @@ export default function Dashboard({
                 </button>
                 <button
                   type="button"
-                  disabled={Boolean(deletingAccId || savingAccId || submittingAcc)}
+                  disabled={Boolean(deletingAccId || savingAccId || submittingAcc || reassigning)}
                   onClick={() => setShowManageAccounts(false)}
                   aria-label="Cerrar"
                   className="rounded-lg p-1.5 text-ink-subtle hover:bg-surface-subtle hover:text-ink disabled:opacity-40"
@@ -639,163 +654,247 @@ export default function Dashboard({
               </form>
             )}
 
+            {/* Rescate de movimientos sin cuenta */}
+            {orphanCount > 0 && data.accounts.length > 0 && (
+              <div className="mb-4 space-y-2 rounded-xl border border-warning/40 bg-warning-soft p-3">
+                <div className="flex items-start gap-2">
+                  <Link2 className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+                  <div>
+                    <p className="text-xs font-semibold text-ink">
+                      {orphanCount} movimiento{orphanCount === 1 ? '' : 's'} sin cuenta asignada
+                    </p>
+                    <p className="text-[11px] text-ink-muted">
+                      Puedes vincularlos a una de tus billeteras actuales para ordenar tu historial.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <select
+                    value={orphanTargetId}
+                    onChange={(e) => setOrphanTargetId(e.target.value)}
+                    className="min-w-0 flex-1 rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
+                  >
+                    {data.accounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={reassigning || !orphanTargetId}
+                    onClick={async () => {
+                      setReassigning(true)
+                      try {
+                        await onReassignOrphans(orphanTargetId)
+                      } finally {
+                        setReassigning(false)
+                      }
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-50"
+                  >
+                    {reassigning && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    {reassigning ? 'Vinculando...' : 'Vincular'}
+                  </button>
+                </div>
+              </div>
+            )}
+
             {data.accounts.length === 0 ? (
               <p className="py-6 text-center text-xs text-ink-subtle">
                 No hay cuentas registradas.
               </p>
             ) : (
               <div className="divide-y divide-border">
-                {data.accounts.map((acc) => (
-                  <div key={acc.id} className="py-3 first:pt-0 last:pb-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-ink">{acc.name}</p>
-                        <p className="text-xs tabular-nums text-ink-subtle">
-                          {formatCurrency(acc.balance, acc.currency)} · {acc.currency}
-                        </p>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-1">
-                        <button
-                          type="button"
-                          disabled={Boolean(deletingAccId)}
-                          onClick={() => {
-                            setConfirmDeleteAccId(null)
-                            if (editingAccId === acc.id) {
-                              setEditingAccId(null)
-                            } else {
-                              setEditingAccId(acc.id)
-                              setEditAccForm({
-                                name: acc.name || '',
-                                balance: String(acc.balance ?? 0),
-                              })
-                            }
-                          }}
-                          aria-label={`Editar ${acc.name}`}
-                          className="rounded-lg border border-border bg-surface-subtle p-1.5 text-ink-muted transition hover:text-ink disabled:opacity-40"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={Boolean(deletingAccId)}
-                          onClick={() => {
-                            setEditingAccId(null)
-                            setConfirmDeleteAccId(
-                              confirmDeleteAccId === acc.id ? null : acc.id
-                            )
-                          }}
-                          aria-label={`Eliminar ${acc.name}`}
-                          className="rounded-lg border border-border bg-surface-subtle p-1.5 text-ink-muted transition hover:border-negative/40 hover:bg-negative-soft hover:text-negative disabled:opacity-40"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {editingAccId === acc.id && (
-                      <form
-                        onSubmit={async (e) => {
-                          e.preventDefault()
-                          if (!editAccForm.name.trim() || savingAccId) return
-                          setSavingAccId(acc.id)
-                          try {
-                            await onUpdateAccount(acc.id, {
-                              name: editAccForm.name.trim(),
-                              balance: parseFloat(editAccForm.balance) || 0,
-                            })
-                            setEditingAccId(null)
-                          } finally {
-                            setSavingAccId(null)
-                          }
-                        }}
-                        className="mt-3 space-y-2 rounded-xl border border-border bg-surface-subtle/60 p-3"
-                      >
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                          <input
-                            type="text"
-                            required
-                            placeholder="Nombre de la cuenta"
-                            value={editAccForm.name}
-                            onChange={(e) =>
-                              setEditAccForm({ ...editAccForm, name: e.target.value })
-                            }
-                            className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
-                          />
-                          <input
-                            type="number"
-                            step="0.01"
-                            placeholder="Saldo actual"
-                            value={editAccForm.balance}
-                            onChange={(e) =>
-                              setEditAccForm({ ...editAccForm, balance: e.target.value })
-                            }
-                            className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink outline-none focus:border-accent"
-                          />
+                {data.accounts.map((acc) => {
+                  const movCount = getAccountMovementCount(acc.id)
+                  return (
+                    <div key={acc.id} className="py-3 first:pt-0 last:pb-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-ink">{acc.name}</p>
+                          <p className="text-xs tabular-nums text-ink-subtle">
+                            {formatCurrency(acc.balance, acc.currency)} · {movCount} mov.
+                          </p>
                         </div>
-                        <div className="flex gap-2">
-                          <button
-                            type="submit"
-                            disabled={savingAccId === acc.id}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-50"
-                          >
-                            {savingAccId === acc.id && (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            )}
-                            {savingAccId === acc.id ? 'Guardando...' : 'Guardar'}
-                          </button>
+
+                        <div className="flex shrink-0 items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => setEditingAccId(null)}
-                            className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-ink-muted hover:text-ink"
-                          >
-                            Cancelar
-                          </button>
-                        </div>
-                      </form>
-                    )}
-
-                    {confirmDeleteAccId === acc.id && (
-                      <div className="mt-3 rounded-xl border border-negative/30 bg-negative-soft p-3">
-                        <p className="text-xs font-medium text-ink">
-                          ¿Seguro que deseas eliminar <strong>{acc.name}</strong>?
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-ink-muted">
-                          Tus movimientos pasados se conservarán, pero quedarán sin cuenta asignada.
-                        </p>
-                        <div className="mt-2.5 flex gap-2">
-                          <button
-                            type="button"
-                            disabled={deletingAccId === acc.id}
-                            onClick={async () => {
-                              setDeletingAccId(acc.id)
-                              try {
-                                await onDeleteAccount(acc.id)
-                                setConfirmDeleteAccId(null)
-                              } finally {
-                                setDeletingAccId(null)
+                            disabled={Boolean(deletingAccId)}
+                            onClick={() => {
+                              setConfirmDeleteAccId(null)
+                              if (editingAccId === acc.id) {
+                                setEditingAccId(null)
+                              } else {
+                                setEditingAccId(acc.id)
+                                setEditAccForm({
+                                  name: acc.name || '',
+                                  balance: String(acc.balance ?? 0),
+                                })
                               }
                             }}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-negative px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+                            aria-label={`Editar ${acc.name}`}
+                            className="rounded-lg border border-border bg-surface-subtle p-1.5 text-ink-muted transition hover:text-ink disabled:opacity-40"
                           >
-                            {deletingAccId === acc.id && (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            )}
-                            {deletingAccId === acc.id ? 'Eliminando...' : 'Sí, eliminar'}
+                            <Pencil className="h-3.5 w-3.5" />
                           </button>
                           <button
                             type="button"
-                            disabled={deletingAccId === acc.id}
-                            onClick={() => setConfirmDeleteAccId(null)}
-                            className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-ink-muted hover:text-ink"
+                            disabled={Boolean(deletingAccId)}
+                            onClick={() => {
+                              setEditingAccId(null)
+                              setConfirmDeleteAccId(
+                                confirmDeleteAccId === acc.id ? null : acc.id
+                              )
+                            }}
+                            aria-label={`Eliminar ${acc.name}`}
+                            className="rounded-lg border border-border bg-surface-subtle p-1.5 text-ink-muted transition hover:border-negative/40 hover:bg-negative-soft hover:text-negative disabled:opacity-40"
                           >
-                            Cancelar
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </div>
-                    )}
-                  </div>
-                ))}
+
+                      {editingAccId === acc.id && (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault()
+                            if (!editAccForm.name.trim() || savingAccId) return
+                            setSavingAccId(acc.id)
+                            try {
+                              const patch =
+                                movCount === 0
+                                  ? {
+                                      name: editAccForm.name.trim(),
+                                      balance: parseFloat(editAccForm.balance) || 0,
+                                    }
+                                  : { name: editAccForm.name.trim() }
+                              await onUpdateAccount(acc.id, patch)
+                              setEditingAccId(null)
+                            } finally {
+                              setSavingAccId(null)
+                            }
+                          }}
+                          className="mt-3 space-y-2 rounded-xl border border-border bg-surface-subtle/60 p-3"
+                        >
+                          <div
+                            className={`grid grid-cols-1 gap-2 ${
+                              movCount === 0 ? 'sm:grid-cols-2' : ''
+                            }`}
+                          >
+                            <input
+                              type="text"
+                              required
+                              placeholder="Nombre de la cuenta"
+                              value={editAccForm.name}
+                              onChange={(e) =>
+                                setEditAccForm({ ...editAccForm, name: e.target.value })
+                              }
+                              className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
+                            />
+                            {movCount === 0 && (
+                              <input
+                                type="number"
+                                step="0.01"
+                                placeholder="Saldo inicial"
+                                value={editAccForm.balance}
+                                onChange={(e) =>
+                                  setEditAccForm({ ...editAccForm, balance: e.target.value })
+                                }
+                                className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink outline-none focus:border-accent"
+                              />
+                            )}
+                          </div>
+                          {movCount > 0 && (
+                            <p className="text-[11px] text-ink-subtle">
+                              Para cambiar el saldo de una cuenta con historial, registra un ajuste en{' '}
+                              <strong>Movimientos</strong>.
+                            </p>
+                          )}
+                          <div className="flex gap-2">
+                            <button
+                              type="submit"
+                              disabled={savingAccId === acc.id}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-50"
+                            >
+                              {savingAccId === acc.id && (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              )}
+                              {savingAccId === acc.id ? 'Guardando...' : 'Guardar'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingAccId(null)}
+                              className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-ink-muted hover:text-ink"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        </form>
+                      )}
+
+                      {confirmDeleteAccId === acc.id && (
+                        <div className="mt-3 rounded-xl border border-negative/30 bg-negative-soft p-3">
+                          {movCount > 0 ? (
+                            <>
+                              <p className="text-xs font-semibold text-negative">
+                                No se puede eliminar {acc.name}
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-ink-muted">
+                                Tiene {movCount} movimiento{movCount === 1 ? '' : 's'} asociado
+                                {movCount === 1 ? '' : 's'}. Para no desordenar tu historial, edita
+                                su nombre o saldo en su lugar.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteAccId(null)}
+                                className="mt-2 rounded-lg border border-border bg-surface px-3 py-1 text-xs font-medium text-ink-muted hover:text-ink"
+                              >
+                                Entendido
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <p className="text-xs font-medium text-ink">
+                                ¿Seguro que deseas eliminar <strong>{acc.name}</strong>?
+                              </p>
+                              <div className="mt-2.5 flex gap-2">
+                                <button
+                                  type="button"
+                                  disabled={deletingAccId === acc.id}
+                                  onClick={async () => {
+                                    setDeletingAccId(acc.id)
+                                    try {
+                                      await onDeleteAccount(acc.id)
+                                      setConfirmDeleteAccId(null)
+                                    } finally {
+                                      setDeletingAccId(null)
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-negative px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+                                >
+                                  {deletingAccId === acc.id && (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  )}
+                                  {deletingAccId === acc.id ? 'Eliminando...' : 'Sí, eliminar'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={deletingAccId === acc.id}
+                                  onClick={() => setConfirmDeleteAccId(null)}
+                                  className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-ink-muted hover:text-ink"
+                                >
+                                  Cancelar
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
             )}
           </div>

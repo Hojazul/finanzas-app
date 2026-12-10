@@ -9,6 +9,7 @@ import {
   updateRecord,
   deleteRecord,
   loadLocalData,
+  saveLocalData,
 } from './lib/dataService'
 import RateBar from './components/RateBar'
 import AuthModal from './components/AuthModal'
@@ -139,6 +140,44 @@ export default function App() {
       addToast('Cuenta eliminada')
     } catch {
       addToast('No se pudo eliminar la cuenta', 'error')
+    }
+  }
+
+  const handleReassignOrphans = async (targetAccountId) => {
+    if (!targetAccountId) return
+    try {
+      if (user && isSupabaseConfigured && supabase) {
+        const { error: txErr } = await supabase
+          .from('transactions')
+          .update({ account_id: targetAccountId })
+          .is('account_id', null)
+          .eq('user_id', user.id)
+        if (txErr) throw txErr
+
+        const { error: dpErr } = await supabase
+          .from('debt_payments')
+          .update({ account_id: targetAccountId })
+          .is('account_id', null)
+          .eq('user_id', user.id)
+        if (dpErr) throw dpErr
+
+        await reloadData(user)
+      } else {
+        const next = {
+          ...data,
+          transactions: data.transactions.map((t) =>
+            t.account_id ? t : { ...t, account_id: targetAccountId }
+          ),
+          debt_payments: data.debt_payments.map((p) =>
+            p.account_id ? p : { ...p, account_id: targetAccountId }
+          ),
+        }
+        saveLocalData(next)
+        setData(next)
+      }
+      addToast('Movimientos vinculados a la cuenta')
+    } catch {
+      addToast('No se pudieron vincular los movimientos', 'error')
     }
   }
 
@@ -422,6 +461,7 @@ export default function App() {
               onAddAccount={handleAddAccount}
               onUpdateAccount={handleUpdateAccount}
               onDeleteAccount={handleDeleteAccount}
+              onReassignOrphans={handleReassignOrphans}
               onNavigate={setTab}
             />
           )}
