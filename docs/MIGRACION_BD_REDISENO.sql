@@ -1957,13 +1957,13 @@ notify pgrst, 'reload schema';
 -- where abs(public.fn_debt_paid(d.id, d.user_id) - coalesce(b.paid_amount,0)) > 0.005;
 
 -- 10.4 Conteos de movimientos migrados
--- select 'transactions' as origen, count(*) as legacy, null as nuevo from _backup_finanzas.transactions
+-- select 'transactions' as origen, count(*)::bigint as legacy, null::bigint as nuevo from _backup_finanzas.transactions
 -- union all
--- select 'debt_payments', count(*), null from _backup_finanzas.debt_payments
+-- select 'debt_payments', count(*)::bigint, null::bigint from _backup_finanzas.debt_payments
 -- union all
--- select 'savings_movements', count(*), null from _backup_finanzas.savings_movements
+-- select 'savings_movements', count(*)::bigint, null::bigint from _backup_finanzas.savings_movements
 -- union all
--- select 'movements legacy', null, count(*) from public.movements where method_name = 'Legado';
+-- select 'movements legacy', null::bigint, count(*)::bigint from public.movements where method_name = 'Legado';
 
 -- 10.5 Revisión de pendiente por reponer (si hubiera diferencias históricas,
 --      se deben revisar manualmente; los movimientos nuevos lo mantienen exacto)
