@@ -31,7 +31,7 @@ Incluye cuentas, movimientos, transferencias/cambios, deudas por pagar y por cob
   - `Debts.jsx`: creación con cuenta opcional (movimiento `debt_borrow`/`debt_loan`) o solo registro; estados derivados; abonos/cobros desde cualquier cuenta con conversión y comisión; historial de movimientos vinculados; edición validada, archivo y borrado.
   - `Savings.jsx`: metas/fondos con aportes y retiros multi-moneda, comisión, pendiente por reponer derivado, historial, anulación, edición, cierre con retiro total y archivo atómico.
   - `SettingsModal.jsx` + `PaymentMethodsSettings.jsx` + `CategoriesSettings.jsx`: tasas, apariencia, cuenta, CRUD de métodos/comisiones y gestor de categorías (crear, editar nombre/color, eliminar; categoría sistema protegida).
-  - `VoiceMovementButton.jsx`: captura de voz/texto, borrador revisable con `MovementForm` y confirmación; nunca guarda automáticamente.
+  - `VoiceMovementPanel.jsx`: modo "Por voz" integrado dentro del modal Registrar movimiento; captura de voz/texto, borrador revisable con `MovementForm` y confirmación; nunca guarda automáticamente.
 - `tests/core.test.mjs`: pruebas del motor local, comisiones, selectores, parser de voz y migración local v1.
 
 ## 4. Modelo de Datos
