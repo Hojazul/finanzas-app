@@ -461,63 +461,71 @@ export default function Dashboard({
           </div>
         </section>
 
-        <div className="flex flex-col justify-between divide-y divide-border rounded-2xl border border-border bg-surface lg:col-span-5">
+        <div className="flex flex-col divide-y divide-border self-start rounded-2xl border border-border bg-surface lg:col-span-5">
           <button
             type="button"
             onClick={() => onNavigate('savings')}
-            className="flex w-full items-center justify-between rounded-t-2xl px-5 py-4 text-left transition hover:bg-surface-subtle/60"
+            className="flex w-full items-center justify-between gap-3 rounded-t-2xl px-4 py-2.5 text-left transition hover:bg-surface-subtle/60"
           >
-            <div>
-              <p className="text-xs font-medium text-ink-muted">En ahorros y metas</p>
-              <p className="mt-0.5 text-lg font-bold tabular-nums text-ink">
+            <div className="min-w-0">
+              <p className="truncate text-[11px] font-medium text-ink-muted">
+                En ahorros y metas
+                <span className="font-normal text-ink-subtle">
+                  {' '}
+                  · {(data.savings_goals || []).filter((g) => !g.archived_at).length}{' '}
+                  {((data.savings_goals || []).filter((g) => !g.archived_at).length === 1) ? 'apartado activo' : 'apartados activos'}
+                </span>
+              </p>
+              <p className="mt-0.5 text-base font-bold tabular-nums text-ink">
                 {formatPrimary(totalSavingsUSDT)}
               </p>
-              <p className="text-[11px] text-ink-subtle">
-                {(data.savings_goals || []).filter((g) => !g.archived_at).length} apartados activos
-              </p>
             </div>
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-warning-soft text-warning">
-              <PiggyBank className="h-4 w-4" />
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
+              <PiggyBank className="h-3.5 w-3.5" />
             </div>
           </button>
 
           <button
             type="button"
             onClick={() => onNavigate('debts')}
-            className="flex w-full items-center justify-between px-5 py-4 text-left transition hover:bg-surface-subtle/60"
+            className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-surface-subtle/60"
           >
-            <div>
-              <p className="text-xs font-medium text-ink-muted">Deudas por pagar</p>
-              <p className="mt-0.5 text-lg font-bold tabular-nums text-ink">
+            <div className="min-w-0">
+              <p className="truncate text-[11px] font-medium text-ink-muted">
+                Deudas por pagar
+                <span className="font-normal text-ink-subtle">
+                  {' '}
+                  · {debtsSummary.payableCount} {debtsSummary.payableCount === 1 ? 'pendiente' : 'pendientes'}
+                </span>
+              </p>
+              <p className="mt-0.5 text-base font-bold tabular-nums text-ink">
                 {formatPrimary(debtsSummary.payableUSDT)}
               </p>
-              <p className="text-[11px] text-ink-subtle">
-                {debtsSummary.payableCount} deuda{debtsSummary.payableCount === 1 ? '' : 's'} pendiente
-                {debtsSummary.payableCount === 1 ? '' : 's'}
-              </p>
             </div>
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-negative-soft text-negative">
-              <CreditCard className="h-4 w-4" />
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-negative-soft text-negative">
+              <CreditCard className="h-3.5 w-3.5" />
             </div>
           </button>
 
           <button
             type="button"
             onClick={() => onNavigate('debts')}
-            className="flex w-full items-center justify-between rounded-b-2xl px-5 py-4 text-left transition hover:bg-surface-subtle/60"
+            className="flex w-full items-center justify-between gap-3 rounded-b-2xl px-4 py-2.5 text-left transition hover:bg-surface-subtle/60"
           >
-            <div>
-              <p className="text-xs font-medium text-ink-muted">Préstamos por cobrar</p>
-              <p className="mt-0.5 text-lg font-bold tabular-nums text-ink">
+            <div className="min-w-0">
+              <p className="truncate text-[11px] font-medium text-ink-muted">
+                Préstamos por cobrar
+                <span className="font-normal text-ink-subtle">
+                  {' '}
+                  · {debtsSummary.receivableCount} {debtsSummary.receivableCount === 1 ? 'activo' : 'activos'}
+                </span>
+              </p>
+              <p className="mt-0.5 text-base font-bold tabular-nums text-ink">
                 {formatPrimary(debtsSummary.receivableUSDT)}
               </p>
-              <p className="text-[11px] text-ink-subtle">
-                {debtsSummary.receivableCount} cobro{debtsSummary.receivableCount === 1 ? '' : 's'} activo
-                {debtsSummary.receivableCount === 1 ? '' : 's'}
-              </p>
             </div>
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-positive-soft text-positive">
-              <HandCoins className="h-4 w-4" />
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-positive-soft text-positive">
+              <HandCoins className="h-3.5 w-3.5" />
             </div>
           </button>
         </div>
