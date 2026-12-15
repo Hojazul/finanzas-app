@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Loader2, Tag } from 'lucide-react'
+import { Calculator, Loader2, Tag } from 'lucide-react'
 import AmountInput from './AmountInput'
 import {
   formatCurrency,
@@ -17,6 +17,7 @@ import {
 } from '../lib/fees'
 import {
   CURRENCY_LABELS,
+  CURRENCY_OPTIONS,
   MOVEMENT_TYPE_LABELS,
   sortAccountsForDisplay,
   uid,
@@ -168,6 +169,9 @@ export default function MovementForm({
   const [showNewCat, setShowNewCat] = useState(false)
   const [newCatName, setNewCatName] = useState('')
   const [creatingCat, setCreatingCat] = useState(false)
+  const [calcOpen, setCalcOpen] = useState(false)
+  const [calcAmount, setCalcAmount] = useState('')
+  const [calcCurrency, setCalcCurrency] = useState('USD_BCV')
   const clientIdRef = useRef(uid())
 
   const conversionPair = (() => {
@@ -570,6 +574,65 @@ export default function MovementForm({
 
   const draft = buildDraft()
 
+  const isSavingsMode =
+    mode === 'savings_deposit' || mode === 'savings_withdrawal'
+  const amountCurrency = isSavingsMode
+    ? goal?.currency || 'USDT'
+    : accountCurrency
+
+  const getDefaultCalcCurrency = () => {
+    let preferred = null
+    if (
+      (mode === 'debt_payment' || mode === 'debt_collection') &&
+      debt &&
+      debt.currency !== amountCurrency
+    ) {
+      preferred = debt.currency
+    } else if (
+      isSavingsMode &&
+      account?.currency &&
+      account.currency !== amountCurrency
+    ) {
+      preferred = account.currency
+    } else if (mode === 'exchange' && target?.currency && target.currency !== amountCurrency) {
+      preferred = target.currency
+    }
+    if (preferred) return preferred
+    if (amountCurrency === 'VES') return 'USD_BCV'
+    return 'VES'
+  }
+
+  const openCalculator = () => {
+    if (calcOpen) {
+      setCalcOpen(false)
+      return
+    }
+    setCalcCurrency(getDefaultCalcCurrency())
+    setCalcAmount('')
+    setCalcOpen(true)
+  }
+
+  const calcParsed = parseAmount(calcAmount)
+  const calcValid = Number.isFinite(calcParsed) && calcParsed > 0
+  const calcConverted = calcValid
+    ? round4(
+        convertCurrency(
+          calcParsed,
+          calcCurrency,
+          amountCurrency,
+          effectiveRate,
+          effectiveBcv
+        )
+      )
+    : 0
+
+  const applyCalculator = () => {
+    if (!calcValid) return
+    setAmount(amountToInput(calcConverted))
+    setError('')
+    setCalcOpen(false)
+  }
+
   const handlePayAll = () => {
     if (!debt || !account) return
     const max = convertCurrency(
@@ -725,11 +788,20 @@ export default function MovementForm({
 
       <div className="grid grid-cols-2 gap-2.5">
         <div className="min-w-0">
-          <label className="mb-1 block text-xs font-medium text-ink-muted">
-            Monto ({mode === 'savings_deposit' || mode === 'savings_withdrawal'
-              ? CURRENCY_LABELS[goal?.currency || 'USDT']
-              : CURRENCY_LABELS[accountCurrency]})
-          </label>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <label className="text-xs font-medium text-ink-muted">
+              Monto ({CURRENCY_LABELS[amountCurrency]})
+            </label>
+            <button
+              type="button"
+              onClick={openCalculator}
+              title="Calcular desde otra moneda"
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline"
+            >
+              <Calculator className="h-3 w-3" />
+              Calcular
+            </button>
+          </div>
           <AmountInput
             required
             placeholder="0,00"
@@ -760,6 +832,90 @@ export default function MovementForm({
           </select>
         </div>
       </div>
+
+      {calcOpen && (
+        <div className="space-y-2.5 rounded-xl border border-border bg-surface-subtle/60 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
+              <Calculator className="h-3.5 w-3.5 text-accent" />
+              Calculadora
+            </p>
+            <button
+              type="button"
+              onClick={() => setCalcOpen(false)}
+              className="text-[11px] font-medium text-ink-subtle hover:text-ink"
+            >
+              Cerrar
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="min-w-0">
+              <label className="mb-1 block text-[11px] font-medium text-ink-muted">
+                Cantidad en {CURRENCY_LABELS[calcCurrency]}
+              </label>
+              <AmountInput
+                value={calcAmount}
+                onChange={(e) => setCalcAmount(e.target.value)}
+                placeholder="Ej. 10"
+                autoFocus
+                className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
+              />
+            </div>
+            <div className="min-w-0">
+              <label className="mb-1 block text-[11px] font-medium text-ink-muted">
+                Desde moneda
+              </label>
+              <select
+                value={calcCurrency}
+                onChange={(e) => setCalcCurrency(e.target.value)}
+                className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
+              >
+                {CURRENCY_OPTIONS.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <p className="rounded-lg bg-surface px-2.5 py-2 text-xs text-ink">
+            {calcValid ? (
+              <>
+                {formatCurrency(calcParsed, calcCurrency)} ={' '}
+                <strong className="tabular-nums">
+                  {formatCurrency(calcConverted, amountCurrency)}
+                </strong>
+              </>
+            ) : (
+              <span className="text-ink-subtle">
+                Escribe una cantidad para convertir a {CURRENCY_LABELS[amountCurrency]}.
+              </span>
+            )}
+          </p>
+          <p className="text-[10px] text-ink-subtle">
+            Usa las tasas actuales: Bs./USDT {formatCurrency(effectiveRate, 'VES').replace('Bs. ', '')} ·
+            BCV {formatCurrency(effectiveBcv, 'VES').replace('Bs. ', '')}. Al aplicar solo completa el
+            monto; puedes editarlo después.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={!calcValid}
+              onClick={applyCalculator}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Aplicar monto
+            </button>
+            <button
+              type="button"
+              onClick={() => setCalcOpen(false)}
+              className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-ink-muted hover:text-ink"
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
 
       {(mode === 'debt_payment' || mode === 'debt_collection') && (
         <div className="flex items-center justify-between gap-2 text-[11px] text-ink-subtle">
