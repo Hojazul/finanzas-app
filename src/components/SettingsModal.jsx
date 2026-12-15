@@ -12,6 +12,9 @@ import {
 } from 'lucide-react'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { useLockBodyScroll } from '../lib/useLockBodyScroll'
+import { formatNumber, parseAmount } from '../lib/formatters'
+import AmountInput from './AmountInput'
+import PaymentMethodsSettings from './PaymentMethodsSettings'
 
 export default function SettingsModal({
   onClose,
@@ -25,10 +28,12 @@ export default function SettingsModal({
   user,
   onOpenAuth,
   onSignOut,
+  data,
+  actions,
 }) {
   const formatRateInput = (val) => {
     const n = Number(val)
-    return Number.isFinite(n) && n > 0 ? n.toFixed(2) : '50.00'
+    return Number.isFinite(n) && n > 0 ? formatNumber(n) : '50,00'
   }
 
   const [draftRate, setDraftRate] = useState(() => formatRateInput(manualRate ?? rates.paralelo ?? 50))
@@ -48,8 +53,8 @@ export default function SettingsModal({
 
   const handleSaveManualRate = (e) => {
     e.preventDefault()
-    const val = parseFloat(draftRate)
-    if (val > 0) {
+    const val = parseAmount(draftRate)
+    if (Number.isFinite(val) && val > 0) {
       onManualRate(val)
     }
   }
@@ -64,7 +69,7 @@ export default function SettingsModal({
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-xl">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-xl">
         <div className="mb-5 flex items-center justify-between">
           <h2 id="settings-modal-title" className="text-base font-bold text-ink">
             Configuración
@@ -99,13 +104,13 @@ export default function SettingsModal({
               <div className="rounded-xl border border-border bg-surface-subtle/60 p-3">
                 <p className="text-[11px] font-medium text-ink-subtle">Paralelo (Mercado)</p>
                 <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-ink">
-                  {Number(rates.paralelo || 0).toFixed(2)} Bs.
+                  {formatNumber(rates.paralelo || 0)} Bs.
                 </p>
               </div>
               <div className="rounded-xl border border-border bg-surface-subtle/60 p-3">
                 <p className="text-[11px] font-medium text-ink-subtle">BCV (Oficial)</p>
                 <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-ink">
-                  {Number(rates.bcv || 0).toFixed(2)} Bs.
+                  {formatNumber(rates.bcv || 0)} Bs.
                 </p>
               </div>
             </div>
@@ -115,13 +120,12 @@ export default function SettingsModal({
                 Tasa Paralelo personalizada (opcional)
               </label>
               <div className="flex gap-2">
-                <input
+                <AmountInput
                   id="manual-rate-input"
-                  type="number"
-                  step="0.01"
+                  placeholder="0,00"
                   value={draftRate}
                   onChange={(e) => setDraftRate(e.target.value)}
-                  className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 font-mono text-sm tabular-nums text-ink outline-none focus:border-accent"
+                  className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 font-mono text-sm tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
                 />
                 <button
                   type="submit"
@@ -143,13 +147,26 @@ export default function SettingsModal({
               </div>
               {manualRate !== null && (
                 <p className="text-[11px] text-warning">
-                  Usando tasa manual: {Number(manualRate).toFixed(2)} Bs.
+                  Usando tasa manual: {formatNumber(manualRate)} Bs.
                 </p>
               )}
             </form>
           </section>
 
           <hr className="border-border" />
+
+          {/* Métodos de pago y comisiones */}
+          {data && actions && (
+            <>
+              <section className="space-y-3">
+                <h3 className="text-xs font-semibold text-ink-muted">
+                  Métodos de pago y comisiones
+                </h3>
+                <PaymentMethodsSettings data={data} actions={actions} />
+              </section>
+              <hr className="border-border" />
+            </>
+          )}
 
           {/* Apariencia */}
           <section className="flex items-center justify-between">

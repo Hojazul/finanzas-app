@@ -1,0 +1,496 @@
+import { parseAmount, todayISO } from '../formatters.js'
+
+const NUMBER_WORDS = {
+  cero: 0,
+  un: 1,
+  uno: 1,
+  una: 1,
+  dos: 2,
+  tres: 3,
+  cuatro: 4,
+  cinco: 5,
+  seis: 6,
+  siete: 7,
+  ocho: 8,
+  nueve: 9,
+  diez: 10,
+  once: 11,
+  doce: 12,
+  trece: 13,
+  catorce: 14,
+  quince: 15,
+  dieciseis: 16,
+  diecisiete: 17,
+  dieciocho: 18,
+  diecinueve: 19,
+  veinte: 20,
+  veintiun: 21,
+  veintiuno: 21,
+  veintiuna: 21,
+  veintidos: 22,
+  veintitres: 23,
+  veinticuatro: 24,
+  veinticinco: 25,
+  veintiseis: 26,
+  veintisiete: 27,
+  veintiocho: 28,
+  veintinueve: 29,
+  treinta: 30,
+  cuarenta: 40,
+  cincuenta: 50,
+  sesenta: 60,
+  setenta: 70,
+  ochenta: 80,
+  noventa: 90,
+  cien: 100,
+  ciento: 100,
+  doscientos: 200,
+  doscientas: 200,
+  trescientos: 300,
+  trescientas: 300,
+  cuatrocientos: 400,
+  cuatrocientas: 400,
+  quinientos: 500,
+  quinientas: 500,
+  seiscientos: 600,
+  seiscientas: 600,
+  setecientos: 700,
+  setecientas: 700,
+  ochocientos: 800,
+  ochocientas: 800,
+  novecientos: 900,
+  novecientas: 900,
+  mil: 1000,
+  millon: 1000000,
+  millones: 1000000,
+}
+
+export function normalizeText(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[¿?¡!;]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function evaluateNumberWords(words) {
+  let total = 0
+  let current = 0
+  let used = false
+  for (const w of words) {
+    if (!(w in NUMBER_WORDS)) continue
+    used = true
+    const n = NUMBER_WORDS[w]
+    if (n === 1000) {
+      current = current === 0 ? 1 : current
+      total += current * 1000
+      current = 0
+    } else if (n === 1000000) {
+      current = current === 0 ? 1 : current
+      total += current * 1000000
+      current = 0
+    } else {
+      current += n
+    }
+  }
+  return used ? total + current : null
+}
+
+function isNumberishToken(token) {
+  return /^\d+(?:[.,]\d+)?$/.test(token) || token in NUMBER_WORDS
+}
+
+function replaceNumberWords(text) {
+  const tokens = text.split(/\s+/).filter(Boolean)
+  const out = []
+  let i = 0
+  while (i < tokens.length) {
+    const token = tokens[i]
+    if (!(token in NUMBER_WORDS)) {
+      out.push(token)
+      i += 1
+      continue
+    }
+
+    const seq = [token]
+    let j = i + 1
+    while (j < tokens.length) {
+      const next = tokens[j]
+      if (next in NUMBER_WORDS) {
+        seq.push(next)
+        j += 1
+        continue
+      }
+      if (
+        (next === 'y' || next === 'con') &&
+        j + 1 < tokens.length &&
+        (tokens[j + 1] in NUMBER_WORDS || /^\d+(?:[.,]\d+)?$/.test(tokens[j + 1]))
+      ) {
+        seq.push(next)
+        j += 1
+        continue
+      }
+      break
+    }
+
+    // "cincuenta con treinta" -> 50.30
+    const conIdx = seq.indexOf('con')
+    if (conIdx > 0) {
+      const left = evaluateNumberWords(seq.slice(0, conIdx))
+      const rightWords = seq.slice(conIdx + 1)
+      const rightNum = /^\d+(?:[.,]\d+)?$/.test(rightWords[0] || '')
+        ? parseAmount(rightWords[0])
+        : evaluateNumberWords(rightWords)
+      if (left != null && Number.isFinite(rightNum)) {
+        const decimalStr = String(rightNum)
+        const decimals = /^\d+$/.test(decimalStr) ? 10 ** decimalStr.length : 10
+        const val = left + rightNum / decimals
+        out.push(String(val).replace('.', ','))
+      } else {
+        out.push(...seq)
+      }
+    } else {
+      const filtered = seq.filter((t) => t !== 'y')
+      const val = evaluateNumberWords(filtered)
+      if (val != null) out.push(String(val))
+      else out.push(...seq)
+    }
+    i = j
+  }
+  return out.join(' ')
+}
+
+function extractNumbers(text) {
+  const matches = []
+  const re = /\d+(?:[.,]\d+)?/g
+  let m
+  while ((m = re.exec(text)) !== null) {
+    matches.push({ raw: m[0], value: parseAmount(m[0]), index: m.index, end: m.index + m[0].length })
+  }
+  return matches
+}
+
+function wordAround(text, index, token) {
+  const before = text.slice(Math.max(0, index - 30), index).split(/\s+/)
+  const after = text.slice(index + token.length, index + token.length + 30).split(/\s+/)
+  return {
+    prevWord: before[before.length - 1] || '',
+    nextWord: after.filter(Boolean)[0] || '',
+    nextWord2: after.filter(Boolean)[1] || '',
+    prevWord2: before[before.length - 2] || '',
+  }
+}
+
+function currencyNearNumber(text, num) {
+  const around = wordAround(text, num.index, num.raw)
+  const check = (w, next) => {
+    if (!w) return null
+    if (['usdt', 'tether', 'ti'].includes(w)) return 'USDT'
+    if (['bs', 'bolivar', 'bolivares', 'bolo', 'bolos', 'ves'].includes(w)) return 'VES'
+    if (w === 'bcv') return 'USD_BCV'
+    if (['dolar', 'dolares', 'usd'].includes(w)) {
+      if (next === 'bcv' || next === 'oficial') return 'USD_BCV'
+      return 'USD'
+    }
+    return null
+  }
+  return (
+    check(around.nextWord, around.nextWord2) ||
+    check(around.prevWord, around.prevWord2) ||
+    check(around.nextWord2, around.nextWord) ||
+    check(around.prevWord2, around.prevWord)
+  )
+}
+
+function detectCurrency(text) {
+  if (/\b(usdt|tether|ti)\b/.test(text)) return { currency: 'USDT', ambiguous: false }
+  if (/\b(bs|bolivares?|bolos?|ves)\b/.test(text)) return { currency: 'VES', ambiguous: false }
+  if (/\bbc v\b/.test(text) || /\bbc v\b/.test(text) || /dolar(es)?\s+(bcv|oficial)/.test(text)) {
+    return { currency: 'USD_BCV', ambiguous: false }
+  }
+  if (/\bbc v\b/.test(text.replace(/\s+/g, ' ')) || /dolar(es)?\s+(bcv|oficial)/.test(text)) {
+    return { currency: 'USD_BCV', ambiguous: false }
+  }
+  if (/\bbc v\b|dolares?\s+bcv|\bbcv\b/.test(text)) return { currency: 'USD_BCV', ambiguous: false }
+  if (/\b(dolares?|usd)\b/.test(text)) return { currency: null, ambiguous: true }
+  return { currency: null, ambiguous: false }
+}
+
+function hasWord(text, words) {
+  return words.some((w) => new RegExp(`\\b${w}\\b`, 'i').test(text))
+}
+
+function findByName(text, items, fields = ['name']) {
+  if (!items?.length) return null
+  const textTokens = text.split(/\s+/).filter(Boolean)
+  let best = null
+  let bestScore = 0
+  for (const item of items) {
+    let score = 0
+    for (const field of fields) {
+      const norm = normalizeText(item[field])
+      if (!norm) continue
+      if (text.includes(norm)) {
+        score = Math.max(score, 100 + norm.length)
+        continue
+      }
+      const words = norm.split(/\s+/).filter((w) => w.length >= 3)
+      for (const w of words) {
+        if (textTokens.includes(w)) score = Math.max(score, 10 + w.length)
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score
+      best = item
+    }
+  }
+  return best
+}
+
+function findMethod(text, methods) {
+  const aliasRules = [
+    { kind: 'binance_pay', words: ['binance pay', 'binancepay', 'pay'] },
+    { kind: 'binance_wallet', words: ['billetera binance', 'billetera', 'wallet'] },
+    { kind: 'pago_movil', words: ['pago movil', 'pago-movil'] },
+    { kind: 'bank_transfer', words: ['transferencia', 'banco'] },
+    { kind: 'cash', words: ['efectivo'] },
+    { kind: 'card', words: ['tarjeta'] },
+  ]
+  for (const rule of aliasRules) {
+    if (rule.words.some((w) => text.includes(w))) {
+      const found = (methods || []).find((m) => m.kind === rule.kind && m.is_active !== false)
+      if (found) return found
+    }
+  }
+  return findByName(text, (methods || []).filter((m) => m.is_active !== false), ['name'])
+}
+
+function dateFromText(text) {
+  const today = todayISO()
+  const base = new Date(today + 'T00:00:00')
+  const shift = (days) => {
+    const d = new Date(base)
+    d.setDate(d.getDate() + days)
+    const y = d.getFullYear()
+    const m = String(d.getMonth() + 1).padStart(2, '0')
+    const day = String(d.getDate()).padStart(2, '0')
+    return `${y}-${m}-${day}`
+  }
+  if (/\banteayer\b/.test(text) || /\bantes de ayer\b/.test(text)) return shift(-2)
+  if (/\bayer\b/.test(text)) return shift(-1)
+  if (/\bmanana\b/.test(text)) return shift(1)
+  const hace = text.match(/\bhace\s+(\d+)\s+dias?\b/)
+  if (hace) return shift(-Number(hace[1]))
+  return today
+}
+
+export function parseVoiceCommand(rawText, data = {}) {
+  const original = String(rawText || '').trim()
+  const normalized = normalizeText(original)
+  const text = replaceNumberWords(normalized)
+  const accounts = (data.accounts || []).filter((a) => !a.archived_at)
+  const categories = data.categories || []
+  const debts = (data.debts || []).filter((d) => !d.archived_at)
+  const goals = (data.savings_goals || []).filter((g) => !g.archived_at)
+  const methods = data.payment_methods || []
+
+  const warnings = []
+  const missing = []
+  const draft = {
+    type: 'expense',
+    amount: null,
+    currency: null,
+    account_id: null,
+    target_account_id: null,
+    category_id: null,
+    debt_id: null,
+    savings_goal_id: null,
+    method_id: null,
+    fee_amount: null,
+    fee_currency: null,
+    rate_used: null,
+    date: dateFromText(text),
+    note: original,
+    replenish: false,
+  }
+
+  // --- Montos, tasa y comisión ---
+  const numbers = extractNumbers(text)
+  let rateUsed = null
+  let feeAmount = null
+
+  if (hasWord(text, ['cambie', 'cambio', 'convierti', 'converti'])) {
+    const rateMatch = text.match(/\ba\s+(\d+(?:[.,]\d+)?)/)
+    if (rateMatch) {
+      rateUsed = parseAmount(rateMatch[1])
+      draft.rate_used = rateUsed
+    }
+  }
+
+  const feeMatch = text.match(/\bcomision(?:\s+de)?\s+(\d+(?:[.,]\d+)?)/)
+  if (feeMatch) {
+    feeAmount = parseAmount(feeMatch[1])
+    draft.fee_amount = feeAmount
+  } else if (/\bsin comision\b/.test(text)) {
+    draft.fee_amount = 0
+  }
+
+  // Excluir números que son comisión o tasa
+  const excludedRanges = []
+  if (feeMatch) {
+    const idx = text.indexOf(feeMatch[1], feeMatch.index)
+    excludedRanges.push([idx, idx + feeMatch[1].length])
+  }
+  if (rateUsed != null) {
+    const rateMatch = text.match(/\ba\s+(\d+(?:[.,]\d+)?)/)
+    if (rateMatch) {
+      const idx = text.indexOf(rateMatch[1], rateMatch.index)
+      excludedRanges.push([idx, idx + rateMatch[1].length])
+    }
+  }
+  const inExcluded = (num) =>
+    excludedRanges.some(([start, end]) => num.index >= start && num.index < end)
+
+  const detected = detectCurrency(text)
+  const amountCandidates = numbers.filter((n) => !inExcluded(n) && Number.isFinite(n.value))
+  let selected = null
+  let nearCurrency = null
+  for (const cand of amountCandidates) {
+    const near = currencyNearNumber(text, cand)
+    if (near) {
+      selected = cand
+      nearCurrency = near
+      break
+    }
+  }
+  if (!selected && amountCandidates.length) {
+    // Preferir el primero que no sea la tasa de cambio (suele ir después de "a")
+    selected = amountCandidates[0]
+  }
+  if (selected) {
+    draft.amount = selected.value
+    if (nearCurrency === 'USD') {
+      if (detected.currency) {
+        draft.currency = detected.currency
+      } else {
+        warnings.push('La moneda "dólares" es ambigua: elige USDT o $ BCV en el borrador.')
+      }
+    } else if (nearCurrency) {
+      draft.currency = nearCurrency
+    }
+  }
+
+  if (!draft.currency) {
+    if (detected.currency) draft.currency = detected.currency
+    else if (detected.ambiguous) {
+      warnings.push('No quedó claro si son USDT o $ BCV; revisa la moneda.')
+    }
+  }
+  if (!draft.amount) missing.push('monto')
+  if (!draft.currency) missing.push('moneda')
+
+  // --- Entidades ---
+  const matchedAccount = findByName(text, accounts, ['name'])
+  const matchedGoal = findByName(text, goals, ['name'])
+  const matchedDebt = findByName(text, debts, ['creditor', 'description'])
+  const matchedMethod = findMethod(text, methods)
+
+  if (matchedMethod) draft.method_id = matchedMethod.id
+  if (matchedAccount) draft.account_id = matchedAccount.id
+  if (matchedGoal) draft.savings_goal_id = matchedGoal.id
+  if (matchedDebt) draft.debt_id = matchedDebt.id
+
+  // --- Tipo de movimiento ---
+  const incomeWords = ['recibi', 'recibo', 'ingreso', 'ingrese', 'gane', 'salario', 'me pagaron']
+  const expenseWords = ['gaste', 'gasto', 'compre', 'compra', 'pague', 'pago']
+  const transferWords = ['transfiera', 'transferi', 'transferencia', 'pase', 'envie']
+  const exchangeWords = ['cambie', 'cambio', 'convierti', 'converti']
+  const depositWords = ['aporte', 'aporte', 'ahorre', 'ahorrar', 'guarde', 'guarda']
+  const withdrawWords = ['retire', 'retiro', 'saque', 'sacar']
+  const debtWords = ['abone', 'abono', 'deuda', 'cancele', 'cuota']
+  const collectWords = ['cobre', 'cobro', 'me pago', 'me pagaron']
+
+  const isExchange = hasWord(text, exchangeWords)
+  const isTransfer = hasWord(text, transferWords)
+  const isDeposit = hasWord(text, depositWords)
+  const isWithdraw = hasWord(text, withdrawWords) && Boolean(matchedGoal)
+  const debtContext =
+    matchedDebt && (hasWord(text, debtWords) || hasWord(text, collectWords) || hasWord(text, expenseWords) || /\bde\s+/.test(text))
+  const hasDebtKeyword = hasWord(text, ['deuda']) || hasWord(text, ['abone', 'abono', 'cancele'])
+
+  if (isWithdraw) {
+    draft.type = 'savings_withdrawal'
+  } else if ((isDeposit && matchedGoal) || (hasWord(text, ['meta']) && matchedGoal)) {
+    draft.type = 'savings_deposit'
+  } else if (debtContext || (matchedDebt && hasDebtKeyword)) {
+    const isCollection =
+      matchedDebt.direction === 'receivable' ||
+      (hasWord(text, collectWords) && !hasWord(text, ['pague', 'pago', 'abone', 'abono']))
+    draft.type = isCollection ? 'debt_collection' : 'debt_payment'
+  } else if (isExchange) {
+    draft.type = 'exchange'
+  } else if (isTransfer) {
+    draft.type = 'transfer'
+  } else if (hasWord(text, incomeWords)) {
+    draft.type = 'income'
+  } else if (hasWord(text, expenseWords)) {
+    draft.type = 'expense'
+  } else {
+    draft.type = 'expense'
+    warnings.push('No identifiqué claramente el tipo de movimiento; revisa el borrador.')
+  }
+
+  // Cuentas origen/destino
+  if (draft.type === 'exchange' || draft.type === 'transfer') {
+    const matchedAccounts = accounts.filter((a) => {
+      const norm = normalizeText(a.name)
+      if (!norm) return false
+      if (text.includes(norm)) return true
+      return norm.split(/\s+/).some((w) => w.length >= 4 && text.split(/\s+/).includes(w))
+    })
+    if (matchedAccounts.length >= 2) {
+      draft.account_id = matchedAccounts[0].id
+      draft.target_account_id = matchedAccounts[1].id
+    } else if (matchedAccounts.length === 1) {
+      draft.account_id = matchedAccounts[0].id
+    }
+  }
+
+  // Categoría (solo ingreso/gasto)
+  if (draft.type === 'income' || draft.type === 'expense') {
+    const cat = findByName(
+      text,
+      categories.filter((c) => c.type === draft.type && !c.is_system),
+      ['name']
+    )
+    if (cat) draft.category_id = cat.id
+  }
+
+  // Validaciones / faltantes
+  if (draft.type === 'debt_payment' || draft.type === 'debt_collection') {
+    if (!draft.debt_id) missing.push('deuda')
+  }
+  if (draft.type === 'savings_deposit' || draft.type === 'savings_withdrawal') {
+    if (!draft.savings_goal_id) missing.push('apartado')
+  }
+  if (!draft.account_id && accounts.length > 0) missing.push('cuenta')
+
+  // Confianza simple
+  let confidence = 0.3
+  if (draft.amount) confidence += 0.25
+  if (draft.currency) confidence += 0.2
+  if (draft.account_id) confidence += 0.1
+  if (draft.category_id || draft.debt_id || draft.savings_goal_id) confidence += 0.1
+  if (!warnings.length) confidence += 0.05
+  draft.confidence = Math.min(1, Number(confidence.toFixed(2)))
+
+  return {
+    transcript: original,
+    normalized,
+    draft,
+    missing,
+    warnings,
+  }
+}

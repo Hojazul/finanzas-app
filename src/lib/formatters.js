@@ -1,31 +1,89 @@
-export function formatUSDT(amount) {
+const NUMBER_LOCALE = 'es-VE'
+
+export function formatNumber(amount, decimals = 2) {
   const num = Number(amount) || 0
-  return `${num.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} USDT`
+  return num.toLocaleString(NUMBER_LOCALE, {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  })
+}
+
+export function formatUSDT(amount) {
+  return `${formatNumber(amount)} USDT`
 }
 
 export function formatVES(amount) {
-  const num = Number(amount) || 0
-  return `Bs. ${num.toLocaleString('es-VE', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`
+  return `Bs. ${formatNumber(amount)}`
 }
 
 export function formatBCV(amount) {
-  const num = Number(amount) || 0
-  return `$${num.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} BCV`
+  return `$ ${formatNumber(amount)} BCV`
 }
 
 export function formatCurrency(amount, currency) {
   if (currency === 'VES') return formatVES(amount)
   if (currency === 'USD_BCV') return formatBCV(amount)
   return formatUSDT(amount)
+}
+
+/**
+ * Interpreta montos escritos por el usuario aceptando coma o punto.
+ * Convención prioritaria: punto = miles, coma = decimales (1.234,56).
+ * También tolera formato inglés (1,234.56) y decimales con punto (12.50).
+ */
+export function parseAmount(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : NaN
+  if (value === null || value === undefined) return NaN
+
+  let raw = String(value).trim().replace(/\s+/g, '')
+  if (!raw) return NaN
+
+  const negative = raw.startsWith('-')
+  raw = raw.replace(/[^\d.,]/g, '')
+  if (!raw) return NaN
+
+  const dots = (raw.match(/\./g) || []).length
+  const commas = (raw.match(/,/g) || []).length
+  let normalized
+
+  if (dots > 0 && commas > 0) {
+    // El último separador que aparece es el decimal; el otro es de miles.
+    const lastDot = raw.lastIndexOf('.')
+    const lastComma = raw.lastIndexOf(',')
+    if (lastComma > lastDot) {
+      normalized = raw.replace(/\./g, '').replace(/,/g, '.')
+    } else {
+      normalized = raw.replace(/,/g, '')
+    }
+  } else if (commas > 0) {
+    normalized = commas === 1 ? raw.replace(',', '.') : raw.replace(/,/g, '')
+  } else if (dots > 0) {
+    if (dots === 1) {
+      const [left, right] = raw.split('.')
+      // 1.500 -> miles (mil quinientos); 0.500 -> decimal.
+      if (left.length >= 1 && left.length <= 3 && left !== '0' && right.length === 3) {
+        normalized = left + right
+      } else {
+        normalized = raw
+      }
+    } else {
+      normalized = raw.replace(/\./g, '')
+    }
+  } else {
+    normalized = raw
+  }
+
+  if (!/^\d+(\.\d+)?$/.test(normalized)) return NaN
+  const num = Number(normalized)
+  if (!Number.isFinite(num)) return NaN
+  return negative ? -num : num
+}
+
+/** Convierte un número a texto editable con coma decimal (sin separador de miles). */
+export function formatInputNumber(value) {
+  const num = Number(value)
+  if (!Number.isFinite(num)) return ''
+  return String(num).replace('.', ',')
 }
 
 export function toVES(amount, currency, paraleloRate, bcvRate) {

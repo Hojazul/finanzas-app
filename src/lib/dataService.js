@@ -1,167 +1,315 @@
 import { supabase, isSupabaseConfigured } from './supabase'
+import { uid } from './ledger/constants'
+import * as local from './ledger/localEngine'
 
-const LOCAL_KEY = 'finanzas_app_local_data_v1'
-
-const DEFAULT_DATA = {
-  accounts: [
-    { id: 'acc-binance', name: 'Binance (USDT)', currency: 'USDT', balance: 0 },
-    { id: 'acc-banco', name: 'Banco / Pago Móvil (Bs.)', currency: 'VES', balance: 0 },
-  ],
-  categories: [
-    { id: 'cat-salario', name: 'Salario / Trabajo', type: 'income', color: '#10b981' },
-    { id: 'cat-freelance', name: 'Freelance / Extra', type: 'income', color: '#06b6d4' },
-    { id: 'cat-comida', name: 'Comida y Mercado', type: 'expense', color: '#f59e0b' },
-    { id: 'cat-transporte', name: 'Transporte', type: 'expense', color: '#3b82f6' },
-    { id: 'cat-servicios', name: 'Servicios / Internet', type: 'expense', color: '#8b5cf6' },
-    { id: 'cat-salud', name: 'Salud', type: 'expense', color: '#ef4444' },
-    { id: 'cat-gustos', name: 'Gustos / Salidas', type: 'expense', color: '#ec4899' },
-  ],
-  transactions: [],
-  debts: [],
-  debt_payments: [],
-  savings_goals: [],
-  savings_movements: [],
+export function isCloudMode(user) {
+  return Boolean(isSupabaseConfigured && supabase && user)
 }
 
-function uid() {
-  return crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
-}
-
-export function loadLocalData() {
-  const raw = localStorage.getItem(LOCAL_KEY)
-  if (!raw) {
-    localStorage.setItem(LOCAL_KEY, JSON.stringify(DEFAULT_DATA))
-    return structuredClone(DEFAULT_DATA)
+function assertNoError(result, context) {
+  if (result?.error) {
+    const msg = result.error.message || 'Error de Supabase'
+    throw new Error(
+      context
+        ? `${context}: ${msg}`
+        : msg
+    )
   }
-  try {
-    return JSON.parse(raw)
-  } catch {
-    return structuredClone(DEFAULT_DATA)
-  }
+  return result?.data
 }
 
-export function saveLocalData(data) {
-  localStorage.setItem(LOCAL_KEY, JSON.stringify(data))
+async function callRpc(name, params) {
+  if (!supabase) throw new Error('Supabase no configurado')
+  const { data, error } = await supabase.rpc(name, params)
+  if (error) throw new Error(error.message || `Error ejecutando ${name}`)
+  return data
 }
-
-let inflightFetch = null
 
 export async function fetchAllData(user) {
-  if (!isSupabaseConfigured || !user) {
-    return loadLocalData()
+  if (!isCloudMode(user)) {
+    return local.loadLocalData()
   }
 
-  if (inflightFetch) {
-    return inflightFetch
+  const [
+    accountsRes,
+    categoriesRes,
+    methodsRes,
+    movementsRes,
+    legsRes,
+    debtsRes,
+    goalsRes,
+  ] = await Promise.all([
+    supabase.from('accounts').select('*').order('created_at', { ascending: true }),
+    supabase.from('categories').select('*').order('created_at', { ascending: true }),
+    supabase
+      .from('payment_methods')
+      .select('*')
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true }),
+    supabase
+      .from('movements')
+      .select('*')
+      .order('date', { ascending: false })
+      .order('created_at', { ascending: false }),
+    supabase.from('movement_legs').select('*').order('created_at', { ascending: true }),
+    supabase.from('debts').select('*').order('created_at', { ascending: false }),
+    supabase.from('savings_goals').select('*').order('created_at', { ascending: true }),
+  ])
+
+  const context =
+    'No se pudieron cargar los datos (verifica que ejecutaste docs/MIGRACION_BD_REDISENO.sql)'
+
+  return {
+    accounts: assertNoError(accountsRes, context),
+    categories: assertNoError(categoriesRes, context),
+    payment_methods: assertNoError(methodsRes, context),
+    movements: assertNoError(movementsRes, context),
+    movement_legs: assertNoError(legsRes, context),
+    debts: assertNoError(debtsRes, context),
+    savings_goals: assertNoError(goalsRes, context),
   }
-
-  inflightFetch = (async () => {
-    try {
-      const [accounts, categories, transactions, debts, debtPayments, savingsGoals, savingsMovements] =
-        await Promise.all([
-          supabase.from('accounts').select('*').order('created_at', { ascending: true }),
-          supabase.from('categories').select('*').order('created_at', { ascending: true }),
-          supabase.from('transactions').select('*').order('date', { ascending: false }).order('created_at', { ascending: false }),
-          supabase.from('debts').select('*').order('created_at', { ascending: false }),
-          supabase.from('debt_payments').select('*').order('paid_at', { ascending: false }),
-          supabase.from('savings_goals').select('*').order('created_at', { ascending: true }),
-          supabase.from('savings_movements').select('*').order('date', { ascending: false }).order('created_at', { ascending: false }),
-        ])
-
-      // Si es usuario nuevo en Supabase sin cuentas/categorías, inicializamos las básicas
-      let accList = accounts.data || []
-      let catList = categories.data || []
-
-      if (accList.length === 0) {
-        const seedAcc = DEFAULT_DATA.accounts.map(({ name, currency, balance }) => ({
-          user_id: user.id,
-          name,
-          currency,
-          balance,
-        }))
-        const res = await supabase.from('accounts').insert(seedAcc).select()
-        accList = res.data || []
-      }
-
-      if (catList.length === 0) {
-        const seedCat = DEFAULT_DATA.categories.map(({ name, type, color }) => ({
-          user_id: user.id,
-          name,
-          type,
-          color,
-        }))
-        const res = await supabase.from('categories').insert(seedCat).select()
-        catList = res.data || []
-      }
-
-      // Evitar mostrar categorías duplicadas si ya existían en la BD
-      const seenCats = new Set()
-      catList = catList.filter((c) => {
-        const key = `${c.type}:${c.name}`
-        if (seenCats.has(key)) return false
-        seenCats.add(key)
-        return true
-      })
-
-      return {
-        accounts: accList,
-        categories: catList,
-        transactions: transactions.data || [],
-        debts: debts.data || [],
-        debt_payments: debtPayments.data || [],
-        savings_goals: savingsGoals.data || [],
-        savings_movements: savingsMovements.data || [],
-      }
-    } finally {
-      inflightFetch = null
-    }
-  })()
-
-  return inflightFetch
 }
 
-export async function insertRecord(table, record, user, localData) {
-  if (!isSupabaseConfigured || !user) {
-    const created = { id: uid(), ...record, created_at: new Date().toISOString() }
-    const updated = { ...localData, [table]: [created, ...(localData[table] || [])] }
-    saveLocalData(updated)
-    return { created, updated }
-  }
+// ---------------------------------------------------------------------------
+// Cuentas
+// ---------------------------------------------------------------------------
+export async function createAccount(payload, user) {
+  if (!isCloudMode(user)) return local.createAccount(payload)
+  return callRpc('rpc_create_account', {
+    p_name: payload.name,
+    p_currency: payload.currency,
+    p_opening_balance: Number(payload.opening_balance) || 0,
+    p_opening_date: payload.opening_date || null,
+  })
+}
 
+export async function updateAccount(payload, user) {
+  if (!isCloudMode(user)) return local.updateAccount(payload)
+  return callRpc('rpc_update_account', {
+    p_account_id: payload.account_id,
+    p_name: payload.name ?? null,
+    p_archived: payload.archived ?? null,
+    p_opening_balance:
+      payload.opening_balance != null ? Number(payload.opening_balance) : null,
+    p_opening_date: payload.opening_date ?? null,
+  })
+}
+
+export async function deleteAccount(accountId, user) {
+  if (!isCloudMode(user)) return local.deleteAccount(accountId)
+  return callRpc('rpc_delete_account', { p_account_id: accountId })
+}
+
+// ---------------------------------------------------------------------------
+// Movimientos
+// ---------------------------------------------------------------------------
+function movementRpcParams(payload) {
+  return {
+    p_type: payload.type,
+    p_date: payload.date || null,
+    p_amount: Number(payload.amount),
+    p_currency: payload.currency,
+    p_account_id: payload.account_id || null,
+    p_target_account_id: payload.target_account_id || null,
+    p_savings_goal_id: payload.savings_goal_id || null,
+    p_debt_id: payload.debt_id || null,
+    p_category_id: payload.category_id || null,
+    p_method_id: payload.method_id || null,
+    p_fee_amount: Number(payload.fee_amount) || 0,
+    p_fee_currency: payload.fee_currency || null,
+    p_rate_used: Number(payload.rate_used) > 0 ? Number(payload.rate_used) : 1,
+    p_bcv_rate_used:
+      payload.bcv_rate_used != null && Number(payload.bcv_rate_used) > 0
+        ? Number(payload.bcv_rate_used)
+        : null,
+    p_note: payload.note || '',
+    p_replenish: Boolean(payload.replenish),
+    p_client_id: payload.client_id || uid(),
+  }
+}
+
+export async function createMovement(payload, user) {
+  const withClientId = { ...payload, client_id: payload.client_id || uid() }
+  if (!isCloudMode(user)) return local.createMovement(withClientId)
+  return callRpc('rpc_create_movement', movementRpcParams(withClientId))
+}
+
+export async function voidMovement(movementId, reason, user) {
+  if (!isCloudMode(user)) return local.voidMovement(movementId, reason)
+  return callRpc('rpc_void_movement', {
+    p_movement_id: movementId,
+    p_reason: reason || '',
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Deudas
+// ---------------------------------------------------------------------------
+export async function createDebt(payload, user) {
+  if (!isCloudMode(user)) return local.createDebt(payload)
+  return callRpc('rpc_create_debt', {
+    p_direction: payload.direction,
+    p_creditor: payload.creditor,
+    p_description: payload.description || '',
+    p_total_amount: Number(payload.total_amount),
+    p_currency: payload.currency,
+    p_due_date: payload.due_date || null,
+    p_account_id: payload.account_id || null,
+    p_date: payload.date || null,
+    p_rate_used: Number(payload.rate_used) > 0 ? Number(payload.rate_used) : 1,
+    p_bcv_rate_used:
+      payload.bcv_rate_used != null && Number(payload.bcv_rate_used) > 0
+        ? Number(payload.bcv_rate_used)
+        : null,
+    p_method_id: payload.method_id || null,
+    p_fee_amount: Number(payload.fee_amount) || 0,
+    p_note: payload.note || '',
+    p_client_id: payload.client_id || uid(),
+  })
+}
+
+export async function updateDebt(payload, user) {
+  if (!isCloudMode(user)) return local.updateDebt(payload)
+  return callRpc('rpc_update_debt', {
+    p_debt_id: payload.debt_id,
+    p_creditor: payload.creditor ?? null,
+    p_description: payload.description ?? null,
+    p_total_amount:
+      payload.total_amount != null ? Number(payload.total_amount) : null,
+    p_currency: payload.currency ?? null,
+    p_due_date: payload.due_date || null,
+    p_clear_due: Boolean(payload.clear_due),
+    p_archived: payload.archived ?? null,
+  })
+}
+
+export async function deleteDebt(debtId, user) {
+  if (!isCloudMode(user)) return local.deleteDebt(debtId)
+  return callRpc('rpc_delete_debt', { p_debt_id: debtId })
+}
+
+// ---------------------------------------------------------------------------
+// Ahorros / metas
+// ---------------------------------------------------------------------------
+export async function createSavingsGoal(payload, user) {
+  if (!isCloudMode(user)) return local.createSavingsGoal(payload)
+  return callRpc('rpc_create_savings_goal', {
+    p_name: payload.name,
+    p_kind: payload.kind || 'fund',
+    p_target_amount:
+      payload.target_amount != null ? Number(payload.target_amount) : null,
+    p_currency: payload.currency || 'USDT',
+    p_client_id: payload.client_id || uid(),
+  })
+}
+
+export async function updateSavingsGoal(payload, user) {
+  if (!isCloudMode(user)) return local.updateSavingsGoal(payload)
+  return callRpc('rpc_update_savings_goal', {
+    p_goal_id: payload.goal_id,
+    p_name: payload.name ?? null,
+    p_kind: payload.kind ?? null,
+    p_target_amount:
+      payload.target_amount != null ? Number(payload.target_amount) : null,
+    p_currency: payload.currency ?? null,
+  })
+}
+
+export async function closeSavingsGoal(payload, user) {
+  if (!isCloudMode(user)) return local.closeSavingsGoal(payload)
+  return callRpc('rpc_close_savings_goal', {
+    p_goal_id: payload.goal_id,
+    p_account_id: payload.account_id || null,
+    p_method_id: payload.method_id || null,
+    p_fee_amount: Number(payload.fee_amount) || 0,
+    p_rate_used: Number(payload.rate_used) > 0 ? Number(payload.rate_used) : 1,
+    p_bcv_rate_used:
+      payload.bcv_rate_used != null && Number(payload.bcv_rate_used) > 0
+        ? Number(payload.bcv_rate_used)
+        : null,
+    p_client_id: payload.client_id || uid(),
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Categorías (CRUD directo)
+// ---------------------------------------------------------------------------
+export async function createCategory(category, user) {
+  if (!isCloudMode(user)) return local.createCategory(category)
   const { data, error } = await supabase
-    .from(table)
+    .from('categories')
+    .insert({
+      user_id: user.id,
+      name: category.name,
+      type: category.type,
+      color: category.color || (category.type === 'income' ? '#067647' : '#b54708'),
+      is_system: false,
+    })
+    .select()
+    .single()
+  if (error) throw error
+  return data
+}
+
+export async function deleteCategory(categoryId, user) {
+  if (!isCloudMode(user)) return local.deleteCategory(categoryId)
+  const { error } = await supabase.from('categories').delete().eq('id', categoryId)
+  if (error) throw error
+  return { deleted: true }
+}
+
+// ---------------------------------------------------------------------------
+// Métodos de pago (CRUD directo)
+// ---------------------------------------------------------------------------
+function normalizeMethodPayload(payload) {
+  return {
+    name: String(payload.name || '').trim(),
+    kind: payload.kind || 'other',
+    currency: payload.currency || null,
+    fee_type: payload.fee_type || 'none',
+    fee_value: Math.max(0, Number(payload.fee_value) || 0),
+    min_fee: Math.max(0, Number(payload.min_fee) || 0),
+    is_active: payload.is_active !== false,
+    sort_order: Number(payload.sort_order) || 0,
+  }
+}
+
+export async function createPaymentMethod(payload, user) {
+  if (!isCloudMode(user)) return local.createPaymentMethod(payload)
+  const record = normalizeMethodPayload(payload)
+  const { data, error } = await supabase
+    .from('payment_methods')
     .insert({ ...record, user_id: user.id })
     .select()
     .single()
-
   if (error) throw error
-  return { created: data, updated: null }
+  return data
 }
 
-export async function updateRecord(table, id, patch, user, localData) {
-  if (!isSupabaseConfigured || !user) {
-    const list = (localData[table] || []).map((item) =>
-      item.id === id ? { ...item, ...patch } : item
-    )
-    const updated = { ...localData, [table]: list }
-    saveLocalData(updated)
-    return updated
-  }
-
-  const { error } = await supabase.from(table).update(patch).eq('id', id)
+export async function updatePaymentMethod(id, patch, user) {
+  if (!isCloudMode(user)) return local.updatePaymentMethod(id, patch)
+  const record = {}
+  if (patch.name !== undefined) record.name = String(patch.name).trim()
+  if (patch.kind !== undefined) record.kind = patch.kind
+  if (patch.currency !== undefined) record.currency = patch.currency || null
+  if (patch.fee_type !== undefined) record.fee_type = patch.fee_type
+  if (patch.fee_value !== undefined) record.fee_value = Math.max(0, Number(patch.fee_value) || 0)
+  if (patch.min_fee !== undefined) record.min_fee = Math.max(0, Number(patch.min_fee) || 0)
+  if (patch.is_active !== undefined) record.is_active = Boolean(patch.is_active)
+  if (patch.sort_order !== undefined) record.sort_order = Number(patch.sort_order) || 0
+  const { data, error } = await supabase
+    .from('payment_methods')
+    .update(record)
+    .eq('id', id)
+    .select()
+    .single()
   if (error) throw error
-  return null
+  return data
 }
 
-export async function deleteRecord(table, id, user, localData) {
-  if (!isSupabaseConfigured || !user) {
-    const list = (localData[table] || []).filter((item) => item.id !== id)
-    const updated = { ...localData, [table]: list }
-    saveLocalData(updated)
-    return updated
-  }
-
-  const { error } = await supabase.from(table).delete().eq('id', id)
+export async function deletePaymentMethod(id, user) {
+  if (!isCloudMode(user)) return local.deletePaymentMethod(id)
+  const { error } = await supabase.from('payment_methods').delete().eq('id', id)
   if (error) throw error
-  return null
+  return { deleted: true }
 }

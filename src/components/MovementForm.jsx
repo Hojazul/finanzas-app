@@ -1,0 +1,873 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Loader2, Tag } from 'lucide-react'
+import AmountInput from './AmountInput'
+import {
+  formatCurrency,
+  parseAmount,
+  convertCurrency,
+  formatInputNumber,
+  todayISO,
+} from '../lib/formatters'
+import {
+  calcFee,
+  compatibleMethods,
+  getDefaultMethod,
+  isMethodCompatible,
+  round4,
+} from '../lib/fees'
+import { CURRENCY_LABELS, MOVEMENT_TYPE_LABELS, uid } from '../lib/ledger/constants'
+import {
+  getAccountBalanceMap,
+  getGoalStatesMap,
+  getDebtStatesMap,
+} from '../lib/ledger/selectors'
+
+const SUBMIT_LABELS = {
+  income: 'Guardar ingreso',
+  expense: 'Guardar gasto',
+  transfer: 'Registrar transferencia',
+  exchange: 'Registrar cambio',
+  debt_payment: 'Confirmar abono',
+  debt_collection: 'Confirmar cobro',
+  savings_deposit: 'Confirmar aporte',
+  savings_withdrawal: 'Confirmar retiro',
+}
+
+const ACCOUNT_LABELS = {
+  income: 'Cuenta donde entra',
+  expense: 'Cuenta desde donde sale',
+  transfer: 'Cuenta origen',
+  exchange: 'Cuenta origen',
+  debt_payment: 'Cuenta desde donde pagas',
+  debt_collection: 'Cuenta donde recibes',
+  savings_deposit: 'Sale de la cuenta',
+  savings_withdrawal: 'Entra a la cuenta',
+}
+
+function amountToInput(value) {
+  if (value === undefined || value === null || value === '') return ''
+  const n = Number(value)
+  if (!Number.isFinite(n)) return ''
+  return formatInputNumber(round4(n))
+}
+
+function formatRateInput(value) {
+  const n = Number(value)
+  if (!Number.isFinite(n) || n <= 0) return ''
+  return formatInputNumber(Number(n.toFixed(4)))
+}
+
+export default function MovementForm({
+  mode,
+  data,
+  rate,
+  bcvRate,
+  debt = null,
+  goal = null,
+  initial = {},
+  onCancel,
+  onSubmit,
+  onAddCategory,
+  submitLabel,
+}) {
+  const activeAccounts = useMemo(
+    () => (data.accounts || []).filter((a) => !a.archived_at),
+    [data.accounts]
+  )
+  const paymentMethods = data.payment_methods || []
+
+  const resolveDefaultAccount = () => {
+    if (initial.account_id && activeAccounts.some((a) => a.id === initial.account_id)) {
+      return initial.account_id
+    }
+    if (mode === 'income') {
+      return (
+        activeAccounts.find((a) => a.currency === 'USDT')?.id ||
+        activeAccounts[0]?.id ||
+        ''
+      )
+    }
+    if (mode === 'expense') {
+      return (
+        activeAccounts.find((a) => a.currency === 'VES')?.id ||
+        activeAccounts[0]?.id ||
+        ''
+      )
+    }
+    return activeAccounts[0]?.id || ''
+  }
+
+  const [accountId, setAccountId] = useState(resolveDefaultAccount)
+  const [targetAccountId, setTargetAccountId] = useState(() => {
+    const originId =
+      initial.account_id && activeAccounts.some((a) => a.id === initial.account_id)
+        ? initial.account_id
+        : resolveDefaultAccount()
+    const origin = activeAccounts.find((a) => a.id === originId)
+    if (initial.target_account_id && activeAccounts.some((a) => a.id === initial.target_account_id)) {
+      return initial.target_account_id
+    }
+    if (mode === 'exchange' && origin) {
+      return (
+        activeAccounts.find((a) => a.id !== originId && a.currency !== origin.currency)?.id || ''
+      )
+    }
+    if (mode === 'transfer' && origin) {
+      return (
+        activeAccounts.find((a) => a.id !== originId && a.currency === origin.currency)?.id || ''
+      )
+    }
+    return ''
+  })
+  const [amount, setAmount] = useState(() => amountToInput(initial.amount))
+  const [categoryId, setCategoryId] = useState(initial.category_id || '')
+  const [date, setDate] = useState(initial.date || todayISO())
+  const [note, setNote] = useState(initial.note || '')
+  const [replenish, setReplenish] = useState(
+    initial.replenish ?? (mode === 'savings_withdrawal')
+  )
+  const [rateInput, setRateInput] = useState(() =>
+    formatRateInput(initial.rate_used || rate || 1)
+  )
+
+  const account = activeAccounts.find((a) => a.id === accountId) || null
+  const target = activeAccounts.find((a) => a.id === targetAccountId) || null
+  const accountCurrency = account?.currency || 'USDT'
+  const methodsForAccount = useMemo(
+    () => compatibleMethods(paymentMethods, accountCurrency),
+    [paymentMethods, accountCurrency]
+  )
+
+  const initialMethod = (() => {
+    if (initial.method_id) {
+      const found = methodsForAccount.find((m) => m.id === initial.method_id)
+      if (found) return found.id
+    }
+    return getDefaultMethod(paymentMethods, accountCurrency)?.id || ''
+  })()
+
+  const [methodId, setMethodId] = useState(initialMethod)
+  const [feeTouched, setFeeTouched] = useState(
+    initial.fee_amount !== undefined && initial.fee_amount !== null && initial.fee_amount !== ''
+  )
+  const [feeAmount, setFeeAmount] = useState(() =>
+    initial.fee_amount !== undefined && initial.fee_amount !== null && initial.fee_amount !== ''
+      ? amountToInput(initial.fee_amount)
+      : '0'
+  )
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [showNewCat, setShowNewCat] = useState(false)
+  const [newCatName, setNewCatName] = useState('')
+  const [creatingCat, setCreatingCat] = useState(false)
+  const clientIdRef = useRef(uid())
+
+  const needsRate =
+    mode === 'exchange' ||
+    ((mode === 'debt_payment' || mode === 'debt_collection') &&
+      debt &&
+      account &&
+      debt.currency !== account.currency) ||
+    ((mode === 'savings_deposit' || mode === 'savings_withdrawal') &&
+      goal &&
+      account &&
+      goal.currency !== account.currency)
+
+  // Ajustar método cuando cambia la cuenta/moneda
+  useEffect(() => {
+    const list = compatibleMethods(paymentMethods, accountCurrency)
+    if (!list.some((m) => m.id === methodId)) {
+      setMethodId(list[0]?.id || '')
+      setFeeTouched(false)
+    }
+  }, [accountCurrency, paymentMethods, methodId])
+
+  useEffect(() => {
+    if (mode !== 'income' && mode !== 'expense') return
+    const cats = (data.categories || []).filter((c) => c.type === mode && !c.is_system)
+    if (!cats.some((c) => c.id === categoryId)) {
+      setCategoryId(cats[0]?.id || '')
+    }
+  }, [mode, data.categories, categoryId])
+
+  const rateValRaw = parseAmount(rateInput)
+  const effectiveRate =
+    Number.isFinite(rateValRaw) && rateValRaw > 0
+      ? rateValRaw
+      : Number(rate) > 0
+      ? Number(rate)
+      : 1
+  const effectiveBcv = Number(bcvRate) > 0 ? Number(bcvRate) : effectiveRate
+
+  const amountNum = parseAmount(amount)
+  const feeBase = useMemo(() => {
+    if (!Number.isFinite(amountNum) || amountNum <= 0) return 0
+    if ((mode === 'savings_deposit' || mode === 'savings_withdrawal') && goal && account) {
+      return convertCurrency(amountNum, goal.currency, account.currency, effectiveRate, effectiveBcv)
+    }
+    return amountNum
+  }, [amountNum, mode, goal, account, effectiveRate, effectiveBcv])
+
+  useEffect(() => {
+    if (feeTouched) return
+    const method = paymentMethods.find((m) => m.id === methodId)
+    const calculated = calcFee(method, feeBase, accountCurrency)
+    setFeeAmount(amountToInput(round4(calculated)))
+  }, [feeTouched, methodId, feeBase, accountCurrency, paymentMethods])
+
+  const balances = useMemo(
+    () => getAccountBalanceMap(data.accounts || [], data.movements || [], data.movement_legs || []),
+    [data.accounts, data.movements, data.movement_legs]
+  )
+  const goalStates = useMemo(
+    () => getGoalStatesMap(data.savings_goals || [], data.movements || [], data.movement_legs || []),
+    [data.savings_goals, data.movements, data.movement_legs]
+  )
+  const debtStates = useMemo(
+    () => getDebtStatesMap(data.debts || [], data.movements || []),
+    [data.debts, data.movements]
+  )
+
+  const remainingDebt = debt
+    ? (debtStates.get(debt.id)?.remaining ?? (Number(debt.total_amount) || 0))
+    : 0
+  const currentGoal = goal ? goalStates.get(goal.id)?.current ?? 0 : 0
+
+  const handleAccountChange = (nextId) => {
+    setAccountId(nextId)
+    setError('')
+    const nextAcc = activeAccounts.find((a) => a.id === nextId)
+    if (mode === 'exchange' && nextAcc) {
+      const candidate = activeAccounts.find(
+        (a) => a.id !== nextId && a.currency !== nextAcc.currency
+      )
+      if (!target || target.id === nextId || target.currency === nextAcc.currency) {
+        setTargetAccountId(candidate?.id || '')
+      }
+    } else if (mode === 'transfer' && nextAcc) {
+      const candidate = activeAccounts.find(
+        (a) => a.id !== nextId && a.currency === nextAcc.currency
+      )
+      if (!target || target.id === nextId || target.currency !== nextAcc.currency) {
+        setTargetAccountId(candidate?.id || '')
+      }
+    }
+  }
+
+  const handleMethodChange = (nextId) => {
+    setMethodId(nextId)
+    setFeeTouched(false)
+    setError('')
+  }
+
+  const buildDraft = () => {
+    const result = { error: '', warning: '', lines: [], payload: null }
+    if (!Number.isFinite(amountNum) || amountNum <= 0) {
+      result.error = 'Ingresa un monto válido'
+      return result
+    }
+    if (!account) {
+      result.error = 'Selecciona una cuenta'
+      return result
+    }
+
+    let feeVal = 0
+    if (String(feeAmount).trim() !== '') {
+      const parsedFee = parseAmount(feeAmount)
+      if (!Number.isFinite(parsedFee) || parsedFee < 0) {
+        result.error = 'La comisión debe ser un número mayor o igual a cero'
+        return result
+      }
+      feeVal = parsedFee
+    }
+
+    if (needsRate && (!Number.isFinite(rateValRaw) || rateValRaw <= 0)) {
+      result.error = 'Ingresa una tasa válida mayor que cero'
+      return result
+    }
+
+    const method = paymentMethods.find((m) => m.id === methodId) || null
+    if (method && !isMethodCompatible(method, accountCurrency)) {
+      result.error = `El método ${method.name} no corresponde a la moneda ${accountCurrency}`
+      return result
+    }
+
+    const accBalance = balances.get(account.id) || 0
+    const fmt = (value, currency) => formatCurrency(value, currency)
+
+    const basePayload = {
+      account_id: account.id,
+      method_id: methodId || null,
+      fee_amount: round4(feeVal),
+      fee_currency: account.currency,
+      rate_used: effectiveRate,
+      bcv_rate_used: effectiveBcv,
+      date,
+      note: note.trim(),
+      client_id: clientIdRef.current,
+    }
+
+    switch (mode) {
+      case 'income': {
+        if (feeVal >= amountNum) {
+          result.error = 'La comisión debe ser menor que el monto'
+          return result
+        }
+        const net = round4(amountNum - feeVal)
+        result.lines = [
+          `Entra a ${account.name}: ${fmt(net, account.currency)}`,
+          feeVal > 0 ? `Comisión: ${fmt(feeVal, account.currency)}` : null,
+        ].filter(Boolean)
+        result.payload = {
+          ...basePayload,
+          type: 'income',
+          amount: round4(amountNum),
+          currency: account.currency,
+          category_id: categoryId || null,
+        }
+        break
+      }
+      case 'expense': {
+        const total = round4(amountNum + feeVal)
+        if (accBalance + 0.0001 < total) {
+          result.error = `Saldo insuficiente en ${account.name}. Disponible: ${fmt(accBalance, account.currency)}`
+        }
+        result.lines = [
+          `Sale de ${account.name}: ${fmt(total, account.currency)}`,
+          feeVal > 0
+            ? `Incluye gasto ${fmt(amountNum, account.currency)} + comisión ${fmt(feeVal, account.currency)}`
+            : null,
+        ].filter(Boolean)
+        result.payload = {
+          ...basePayload,
+          type: 'expense',
+          amount: round4(amountNum),
+          currency: account.currency,
+          category_id: categoryId || null,
+        }
+        break
+      }
+      case 'transfer': {
+        if (!target) {
+          result.error = 'Selecciona una cuenta destino'
+          return result
+        }
+        if (target.id === account.id) {
+          result.error = 'Las cuentas deben ser distintas'
+          return result
+        }
+        if (target.currency !== account.currency) {
+          result.error = 'Para monedas distintas usa un cambio'
+          return result
+        }
+        if (feeVal >= amountNum) {
+          result.error = 'La comisión debe ser menor que el monto'
+          return result
+        }
+        if (accBalance + 0.0001 < amountNum) {
+          result.error = `Saldo insuficiente en ${account.name}. Disponible: ${fmt(accBalance, account.currency)}`
+        }
+        const received = round4(amountNum - feeVal)
+        result.lines = [
+          `Sale de ${account.name}: ${fmt(amountNum, account.currency)}`,
+          `Entra a ${target.name}: ${fmt(received, target.currency)}`,
+          feeVal > 0 ? `Comisión: ${fmt(feeVal, account.currency)}` : null,
+        ].filter(Boolean)
+        result.payload = {
+          ...basePayload,
+          type: 'transfer',
+          amount: round4(amountNum),
+          currency: account.currency,
+          target_account_id: target.id,
+        }
+        break
+      }
+      case 'exchange': {
+        if (!target) {
+          result.error = 'Selecciona una cuenta destino'
+          return result
+        }
+        if (target.id === account.id) {
+          result.error = 'Las cuentas deben ser distintas'
+          return result
+        }
+        if (target.currency === account.currency) {
+          result.error = 'Para la misma moneda usa una transferencia'
+          return result
+        }
+        if (feeVal >= amountNum) {
+          result.error = 'La comisión debe ser menor que el monto'
+          return result
+        }
+        if (accBalance + 0.0001 < amountNum) {
+          result.error = `Saldo insuficiente en ${account.name}. Disponible: ${fmt(accBalance, account.currency)}`
+        }
+        const received = round4(
+          convertCurrency(amountNum - feeVal, account.currency, target.currency, effectiveRate, effectiveBcv)
+        )
+        result.lines = [
+          `Sale de ${account.name}: ${fmt(amountNum, account.currency)}`,
+          `Entra a ${target.name}: ${fmt(received, target.currency)}`,
+          feeVal > 0 ? `Comisión: ${fmt(feeVal, account.currency)}` : null,
+        ].filter(Boolean)
+        result.payload = {
+          ...basePayload,
+          type: 'exchange',
+          amount: round4(amountNum),
+          currency: account.currency,
+          target_account_id: target.id,
+        }
+        break
+      }
+      case 'debt_payment':
+      case 'debt_collection': {
+        if (!debt) {
+          result.error = 'Deuda requerida'
+          return result
+        }
+        const isPayment = mode === 'debt_payment'
+        if (isPayment && debt.direction !== 'payable') {
+          result.error = 'Esta deuda es por cobrar; usa Registrar cobro'
+          return result
+        }
+        if (!isPayment && debt.direction !== 'receivable') {
+          result.error = 'Esta deuda es por pagar; usa Registrar abono'
+          return result
+        }
+        if (!isPayment && feeVal >= amountNum) {
+          result.error = 'La comisión debe ser menor que el monto cobrado'
+          return result
+        }
+        const applied = round4(
+          convertCurrency(amountNum, account.currency, debt.currency, effectiveRate, effectiveBcv)
+        )
+        if (applied > remainingDebt + 0.005) {
+          result.error = `Supera lo que resta por ${isPayment ? 'pagar' : 'cobrar'} (${fmt(remainingDebt, debt.currency)})`
+          return result
+        }
+        const debitOrCredit = isPayment ? amountNum + feeVal : amountNum - feeVal
+        if (isPayment && accBalance + 0.0001 < debitOrCredit) {
+          result.error = `Saldo insuficiente en ${account.name}. Disponible: ${fmt(accBalance, account.currency)}`
+        }
+        result.lines = [
+          `Aplicado a deuda: ${fmt(applied, debt.currency)}`,
+          isPayment
+            ? `Sale de ${account.name}: ${fmt(debitOrCredit, account.currency)}`
+            : `Entra a ${account.name}: ${fmt(debitOrCredit, account.currency)}`,
+          feeVal > 0 ? `Comisión: ${fmt(feeVal, account.currency)}` : null,
+          `Restante después: ${fmt(Math.max(0, remainingDebt - applied), debt.currency)}`,
+        ].filter(Boolean)
+        result.payload = {
+          ...basePayload,
+          type: mode,
+          amount: round4(amountNum),
+          currency: account.currency,
+          debt_id: debt.id,
+        }
+        break
+      }
+      case 'savings_deposit':
+      case 'savings_withdrawal': {
+        if (!goal) {
+          result.error = 'Apartado de ahorro requerido'
+          return result
+        }
+        const converted = round4(
+          convertCurrency(amountNum, goal.currency, account.currency, effectiveRate, effectiveBcv)
+        )
+        if (mode === 'savings_deposit') {
+          const debit = round4(converted + feeVal)
+          if (accBalance + 0.0001 < debit) {
+            result.error = `Saldo insuficiente en ${account.name}. Disponible: ${fmt(accBalance, account.currency)}`
+          }
+          result.lines = [
+            `Sale de ${account.name}: ${fmt(debit, account.currency)}`,
+            `Entra a ${goal.name}: ${fmt(amountNum, goal.currency)}`,
+            feeVal > 0 ? `Comisión: ${fmt(feeVal, account.currency)}` : null,
+          ].filter(Boolean)
+        } else {
+          if (amountNum > currentGoal + 0.005) {
+            result.error = `No puedes retirar más de lo ahorrado (${fmt(currentGoal, goal.currency)})`
+            return result
+          }
+          if (converted <= feeVal) {
+            result.error = 'La comisión debe ser menor que el monto del retiro'
+            return result
+          }
+          const credit = round4(converted - feeVal)
+          result.lines = [
+            `Sale de ${goal.name}: ${fmt(amountNum, goal.currency)}`,
+            `Entra a ${account.name}: ${fmt(credit, account.currency)}`,
+            feeVal > 0 ? `Comisión: ${fmt(feeVal, account.currency)}` : null,
+          ].filter(Boolean)
+        }
+        result.payload = {
+          ...basePayload,
+          type: mode,
+          amount: round4(amountNum),
+          currency: goal.currency,
+          savings_goal_id: goal.id,
+          replenish: mode === 'savings_withdrawal' ? Boolean(replenish) : false,
+        }
+        break
+      }
+      default:
+        result.error = 'Tipo de movimiento no soportado en este formulario'
+    }
+    return result
+  }
+
+  const draft = buildDraft()
+
+  const handlePayAll = () => {
+    if (!debt || !account) return
+    const max = convertCurrency(
+      remainingDebt,
+      debt.currency,
+      account.currency,
+      effectiveRate,
+      effectiveBcv
+    )
+    setAmount(amountToInput(round4(max)))
+    setError('')
+  }
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    if (busy) return
+    const result = buildDraft()
+    if (result.error) {
+      setError(result.error)
+      return
+    }
+    setError('')
+    setBusy(true)
+    try {
+      const res = await onSubmit(result.payload)
+      if (res && res.ok === false) {
+        setError(res.error || 'No se pudo guardar el movimiento')
+      }
+    } catch (err) {
+      setError(err?.message || 'No se pudo guardar el movimiento')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleCreateCategory = async (e) => {
+    e.preventDefault()
+    if (!newCatName.trim() || creatingCat || !onAddCategory) return
+    setCreatingCat(true)
+    try {
+      const res = await onAddCategory({
+        name: newCatName.trim(),
+        type: mode,
+        color: mode === 'income' ? '#067647' : '#b54708',
+      })
+      if (res?.ok && res.data?.id) {
+        setCategoryId(res.data.id)
+        setNewCatName('')
+        setShowNewCat(false)
+      }
+    } finally {
+      setCreatingCat(false)
+    }
+  }
+
+  if (activeAccounts.length === 0) {
+    return (
+      <div className="space-y-4">
+        <p className="rounded-xl bg-warning-soft px-3 py-2.5 text-xs text-warning">
+          No tienes cuentas activas. Crea una desde Resumen → Gestionar cuentas.
+        </p>
+        {onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="w-full rounded-xl border border-border bg-surface-subtle py-2.5 text-sm font-medium text-ink"
+          >
+            Cerrar
+          </button>
+        )}
+      </div>
+    )
+  }
+
+  const categories =
+    mode === 'income' || mode === 'expense'
+      ? (data.categories || []).filter((c) => c.type === mode && !c.is_system)
+      : []
+
+  const targetOptions =
+    mode === 'exchange'
+      ? activeAccounts.filter((a) => a.id !== accountId && a.currency !== accountCurrency)
+      : mode === 'transfer'
+      ? activeAccounts.filter((a) => a.id !== accountId && a.currency === accountCurrency)
+      : []
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-3.5">
+      <div>
+        <label className="mb-1 block text-xs font-medium text-ink-muted">
+          {ACCOUNT_LABELS[mode] || 'Cuenta'}
+        </label>
+        <select
+          value={accountId}
+          onChange={(e) => handleAccountChange(e.target.value)}
+          className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
+        >
+          {activeAccounts.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name} · {formatCurrency(balances.get(a.id) || 0, a.currency)}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {(mode === 'transfer' || mode === 'exchange') && (
+        <div>
+          <label className="mb-1 block text-xs font-medium text-ink-muted">
+            Cuenta destino
+          </label>
+          <select
+            value={targetAccountId}
+            onChange={(e) => {
+              setTargetAccountId(e.target.value)
+              setError('')
+            }}
+            className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
+          >
+            {targetOptions.length === 0 && (
+              <option value="">
+                {mode === 'exchange'
+                  ? `Sin cuentas en moneda distinta a ${accountCurrency}`
+                  : `Sin otra cuenta en ${accountCurrency}`}
+              </option>
+            )}
+            {targetOptions.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name} · {formatCurrency(balances.get(a.id) || 0, a.currency)}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-2.5">
+        <div className="min-w-0">
+          <label className="mb-1 block text-xs font-medium text-ink-muted">
+            Monto ({mode === 'savings_deposit' || mode === 'savings_withdrawal'
+              ? CURRENCY_LABELS[goal?.currency || 'USDT']
+              : CURRENCY_LABELS[accountCurrency]})
+          </label>
+          <AmountInput
+            required
+            placeholder="0,00"
+            value={amount}
+            onChange={(e) => {
+              setAmount(e.target.value)
+              setError('')
+            }}
+            className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
+            autoFocus
+          />
+        </div>
+        <div className="min-w-0">
+          <label className="mb-1 block text-xs font-medium text-ink-muted">
+            Método de pago
+          </label>
+          <select
+            value={methodId}
+            onChange={(e) => handleMethodChange(e.target.value)}
+            className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
+          >
+            {methodsForAccount.length === 0 && <option value="">Sin métodos</option>}
+            {methodsForAccount.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {(mode === 'debt_payment' || mode === 'debt_collection') && (
+        <div className="flex items-center justify-between gap-2 text-[11px] text-ink-subtle">
+          <span>
+            Restante: <strong className="text-ink">{formatCurrency(remainingDebt, debt?.currency)}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={handlePayAll}
+            className="rounded-lg border border-border bg-surface-subtle px-2.5 py-1 text-[11px] font-medium text-ink hover:border-border-strong"
+          >
+            {mode === 'debt_payment' ? 'Pagar todo' : 'Cobrar todo'}
+          </button>
+        </div>
+      )}
+
+      {needsRate && (
+        <div>
+          <label className="mb-1 block text-xs font-medium text-ink-muted">
+            Tasa aplicada (Bs./USDT)
+          </label>
+          <AmountInput
+            value={rateInput}
+            onChange={(e) => {
+              setRateInput(e.target.value)
+              setError('')
+            }}
+            className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm font-mono tabular-nums text-ink outline-none focus:border-accent"
+          />
+          <p className="mt-1 text-[11px] text-ink-subtle">
+            BCV de referencia: {formatCurrency(effectiveBcv, 'VES').replace('Bs. ', '')} Bs./$ BCV
+          </p>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-2.5">
+        <div className="min-w-0">
+          <label className="mb-1 block text-xs font-medium text-ink-muted">
+            Comisión ({CURRENCY_LABELS[accountCurrency]})
+          </label>
+          <AmountInput
+            placeholder="0,00"
+            value={feeAmount}
+            onChange={(e) => {
+              setFeeAmount(e.target.value)
+              setFeeTouched(true)
+              setError('')
+            }}
+            className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
+          />
+        </div>
+        <div className="min-w-0">
+          <label className="mb-1 block text-xs font-medium text-ink-muted">
+            Fecha
+          </label>
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm tabular-nums text-ink outline-none focus:border-accent"
+          />
+        </div>
+      </div>
+
+      {(mode === 'income' || mode === 'expense') && (
+        <div>
+          <div className="mb-1 flex items-center justify-between">
+            <label className="text-xs font-medium text-ink-muted">Categoría</label>
+            {onAddCategory && (
+              <button
+                type="button"
+                onClick={() => setShowNewCat((v) => !v)}
+                className="flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+              >
+                <Tag className="h-3 w-3" /> Nueva categoría
+              </button>
+            )}
+          </div>
+          <select
+            value={categoryId}
+            onChange={(e) => setCategoryId(e.target.value)}
+            className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
+          >
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          {showNewCat && onAddCategory && (
+            <div className="mt-1.5 flex gap-1.5 rounded-xl border border-border bg-surface-subtle p-2">
+              <input
+                type="text"
+                placeholder="Nombre de categoría"
+                value={newCatName}
+                onChange={(e) => setNewCatName(e.target.value)}
+                className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none"
+              />
+              <button
+                type="button"
+                disabled={creatingCat}
+                onClick={handleCreateCategory}
+                className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-50"
+              >
+                {creatingCat ? '...' : 'Crear'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {mode === 'savings_withdrawal' && (
+        <label className="flex items-start gap-2 text-xs text-ink-muted">
+          <input
+            type="checkbox"
+            checked={replenish}
+            onChange={(e) => setReplenish(e.target.checked)}
+            className="mt-0.5 rounded border-border-strong accent-accent"
+          />
+          <span>Marcar como &quot;pendiente por reponer&quot;</span>
+        </label>
+      )}
+
+      <div>
+        <label className="mb-1 block text-xs font-medium text-ink-muted">Nota (opcional)</label>
+        <input
+          type="text"
+          placeholder="Ej. Mercado, abono de quincena…"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
+        />
+      </div>
+
+      {draft.lines.length > 0 && (
+        <div className="space-y-1 rounded-xl bg-accent-soft px-3 py-2.5 text-xs text-ink">
+          {draft.lines.map((line, idx) => (
+            <p key={idx}>{line}</p>
+          ))}
+        </div>
+      )}
+
+      {draft.warning && !draft.error && (
+        <p className="rounded-xl bg-warning-soft px-3 py-2 text-[11px] font-medium text-warning">
+          {draft.warning}
+        </p>
+      )}
+
+      {error && (
+        <p className="rounded-xl bg-negative-soft px-3 py-2 text-xs font-medium text-negative">
+          {error}
+        </p>
+      )}
+
+      <div className="flex gap-2 pt-1">
+        {onCancel && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onCancel}
+            className="w-1/3 rounded-xl border border-border bg-surface-subtle py-2.5 text-sm font-medium text-ink hover:border-border-strong disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+        )}
+        <button
+          type="submit"
+          disabled={busy}
+          className={`inline-flex items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 ${
+            onCancel ? 'w-2/3' : 'w-full'
+          }`}
+        >
+          {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+          {busy
+            ? 'Guardando...'
+            : submitLabel || SUBMIT_LABELS[mode] || `Registrar ${MOVEMENT_TYPE_LABELS[mode] || 'movimiento'}`}
+        </button>
+      </div>
+    </form>
+  )
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Plus,
   CheckCircle2,
@@ -10,7 +10,11 @@ import {
   Pencil,
   X,
   Loader2,
+  Archive,
+  RotateCcw,
 } from 'lucide-react'
+import MovementForm from './MovementForm'
+import AmountInput from './AmountInput'
 import {
   formatCurrency,
   formatUSDT,
@@ -18,35 +22,43 @@ import {
   toUSDT,
   toVES,
   convertCurrency,
+  parseAmount,
+  formatInputNumber,
   todayISO,
   daysUntil,
 } from '../lib/formatters'
 import { useLockBodyScroll } from '../lib/useLockBodyScroll'
+import {
+  CURRENCY_OPTIONS,
+  MOVEMENT_TYPE_LABELS,
+} from '../lib/ledger/constants'
+import {
+  getDebtStatesMap,
+  getAccountBalanceMap,
+  buildLegsByMovement,
+} from '../lib/ledger/selectors'
+import {
+  calcFee,
+  compatibleMethods,
+  getDefaultMethod,
+  round4,
+} from '../lib/fees'
+
+const isDebtSettled = (state) => (state?.remaining || 0) <= 0.005
 
 export default function Debts({
   data,
   rate,
   bcvRate,
   loadingData = false,
-  onAddDebt,
-  onUpdateDebt,
-  onPayDebt,
-  onDeleteDebt,
+  actions,
 }) {
-  const [direction, setDirection] = useState('payable') // 'payable' | 'receivable'
+  const [direction, setDirection] = useState('payable')
+  const [showArchived, setShowArchived] = useState(false)
   const [showForm, setShowForm] = useState(false)
-  useLockBodyScroll(showForm)
   const [submitting, setSubmitting] = useState(false)
-  const [submittingPay, setSubmittingPay] = useState(false)
-  const [submittingEdit, setSubmittingEdit] = useState(false)
-  const [deletingId, setDeletingId] = useState(null)
-  const [creditor, setCreditor] = useState('')
-  const [description, setDescription] = useState('')
-  const [totalAmount, setTotalAmount] = useState('')
-  const [currency, setCurrency] = useState('USDT')
-  const [dueDate, setDueDate] = useState('')
-  const [sourceAccountId, setSourceAccountId] = useState('')
-
+  const [expandedId, setExpandedId] = useState(null)
+  const [payDebtId, setPayDebtId] = useState(null)
   const [editingDebtId, setEditingDebtId] = useState(null)
   const [editForm, setEditForm] = useState({
     creditor: '',
@@ -55,106 +67,199 @@ export default function Debts({
     currency: 'USDT',
     due_date: '',
   })
+  const [submittingEdit, setSubmittingEdit] = useState(false)
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null)
+  const [deletingId, setDeletingId] = useState(null)
 
-  const [payingDebtId, setPayingDebtId] = useState(null)
-  const [payAmount, setPayAmount] = useState('')
-  const [payCurrency, setPayCurrency] = useState('USDT')
-  const [payAccountId, setPayAccountId] = useState(data.accounts[0]?.id || '')
-  const [payDate, setPayDate] = useState(todayISO())
-  const [payNote, setPayNote] = useState('')
+  // Formulario de creación
+  const [creditor, setCreditor] = useState('')
+  const [description, setDescription] = useState('')
+  const [totalAmount, setTotalAmount] = useState('')
+  const [currency, setCurrency] = useState('USDT')
+  const [dueDate, setDueDate] = useState('')
+  const [sourceAccountId, setSourceAccountId] = useState('')
+  const [formMethodId, setFormMethodId] = useState('')
+  const [formFee, setFormFee] = useState('0')
+  const [formFeeTouched, setFormFeeTouched] = useState(false)
+  const [formRateInput, setFormRateInput] = useState(formatInputNumber(Number(Number(rate || 1).toFixed(4))))
+  const [formNote, setFormNote] = useState('')
+  const [formError, setFormError] = useState('')
 
-  const [expandedId, setExpandedId] = useState(null)
+  useLockBodyScroll(showForm || Boolean(payDebtId))
+
+  const debts = data.debts || []
+  const movements = data.movements || []
+  const accounts = data.accounts || []
+  const paymentMethods = data.payment_methods || []
+
+  const debtStates = useMemo(() => getDebtStatesMap(debts, movements), [debts, movements])
+  const accountBalances = useMemo(
+    () => getAccountBalanceMap(accounts, movements, data.movement_legs || []),
+    [accounts, movements, data.movement_legs]
+  )
+  const legsByMovement = useMemo(
+    () => buildLegsByMovement(data.movement_legs || []),
+    [data.movement_legs]
+  )
+  const accountById = useMemo(
+    () => new Map(accounts.map((a) => [a.id, a])),
+    [accounts]
+  )
+  const methodById = useMemo(
+    () => new Map(paymentMethods.map((m) => [m.id, m])),
+    [paymentMethods]
+  )
+
+  const activeAccounts = accounts.filter((a) => !a.archived_at)
+
+  const payableCount = debts.filter(
+    (d) =>
+      !d.archived_at &&
+      (d.direction || 'payable') === 'payable' &&
+      !isDebtSettled(debtStates.get(d.id))
+  ).length
+  const receivableCount = debts.filter(
+    (d) => !d.archived_at && d.direction === 'receivable' && !isDebtSettled(debtStates.get(d.id))
+  ).length
+
+  const visibleDebts = debts
+    .filter((d) => (d.direction || 'payable') === direction)
+    .filter((d) => showArchived || !d.archived_at)
+
+  const selectedFormAccount = activeAccounts.find((a) => a.id === sourceAccountId) || null
+  const formAccountCurrency = selectedFormAccount?.currency || null
+  const formMethods = useMemo(
+    () => (formAccountCurrency ? compatibleMethods(paymentMethods, formAccountCurrency) : []),
+    [paymentMethods, formAccountCurrency]
+  )
 
   useEffect(() => {
     if (!showForm) return
-    const onKey = (e) => {
-      if (e.key === 'Escape') setShowForm(false)
+    if (!selectedFormAccount) {
+      setFormMethodId('')
+      return
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [showForm])
+    const list = compatibleMethods(paymentMethods, selectedFormAccount.currency)
+    if (!list.some((m) => m.id === formMethodId)) {
+      setFormMethodId(
+        getDefaultMethod(paymentMethods, selectedFormAccount.currency)?.id || ''
+      )
+      setFormFeeTouched(false)
+    }
+  }, [showForm, selectedFormAccount, paymentMethods, formMethodId])
+
+  const formTotalNum = parseAmount(totalAmount)
+  const formRateRaw = parseAmount(formRateInput)
+  const formRateVal =
+    Number.isFinite(formRateRaw) && formRateRaw > 0 ? formRateRaw : Number(rate) || 1
+  const formBcv = Number(bcvRate) > 0 ? Number(bcvRate) : formRateVal
+  const formNeedsRate = Boolean(
+    selectedFormAccount && currency !== selectedFormAccount.currency
+  )
+  const formEffectiveRate = formNeedsRate ? formRateVal : Number(rate) || 1
+  const formAccountAmount = useMemo(() => {
+    if (
+      !selectedFormAccount ||
+      !Number.isFinite(formTotalNum) ||
+      formTotalNum <= 0
+    ) {
+      return 0
+    }
+    return round4(
+      convertCurrency(
+        formTotalNum,
+        currency,
+        selectedFormAccount.currency,
+        formEffectiveRate,
+        formBcv
+      )
+    )
+  }, [selectedFormAccount, formTotalNum, currency, formEffectiveRate, formBcv])
+
+  useEffect(() => {
+    if (!showForm || formFeeTouched || !selectedFormAccount) return
+    const method = paymentMethods.find((m) => m.id === formMethodId)
+    const fee = calcFee(method, formAccountAmount, selectedFormAccount.currency)
+    setFormFee(Number.isFinite(fee) ? formatInputNumber(round4(fee)) : '0')
+  }, [
+    showForm,
+    formFeeTouched,
+    formMethodId,
+    formAccountAmount,
+    selectedFormAccount,
+    paymentMethods,
+  ])
+
+  const openCreateForm = () => {
+    setCreditor('')
+    setDescription('')
+    setTotalAmount('')
+    setCurrency('USDT')
+    setDueDate('')
+    setSourceAccountId('')
+    setFormMethodId('')
+    setFormFee('0')
+    setFormFeeTouched(false)
+    setFormRateInput(formatInputNumber(Number(Number(rate || 1).toFixed(4))))
+    setFormNote('')
+    setFormError('')
+    setShowForm(true)
+  }
 
   const handleCreateDebt = async (e) => {
     e.preventDefault()
     if (submitting) return
-    const num = parseFloat(totalAmount)
-    if (!creditor.trim() || !num || num <= 0) return
-
+    const num = parseAmount(totalAmount)
+    if (!creditor.trim()) {
+      setFormError('Indica el acreedor o deudor')
+      return
+    }
+    if (!Number.isFinite(num) || num <= 0) {
+      setFormError('Ingresa un monto total válido')
+      return
+    }
+    let feeVal = 0
+    if (selectedFormAccount && String(formFee).trim() !== '') {
+      const parsedFee = parseAmount(formFee)
+      if (!Number.isFinite(parsedFee) || parsedFee < 0) {
+        setFormError('Comisión inválida')
+        return
+      }
+      feeVal = parsedFee
+    }
+    if (formNeedsRate && (!Number.isFinite(formRateRaw) || formRateRaw <= 0)) {
+      setFormError('Ingresa una tasa válida')
+      return
+    }
+    setFormError('')
     setSubmitting(true)
     try {
-      await onAddDebt(
-        {
-          direction,
-          creditor: creditor.trim(),
-          description:
-            description.trim() || (direction === 'receivable' ? 'Préstamo otorgado' : 'Deuda personal'),
-          total_amount: num,
-          paid_amount: 0,
-          currency,
-          due_date: dueDate || null,
-          status: 'pending',
-        },
-        direction === 'receivable' ? sourceAccountId || null : null
-      )
-
-      setCreditor('')
-      setDescription('')
-      setTotalAmount('')
-      setDueDate('')
-      setSourceAccountId('')
-      setShowForm(false)
+      const res = await actions.addDebt({
+        direction,
+        creditor: creditor.trim(),
+        description: description.trim(),
+        total_amount: num,
+        currency,
+        due_date: dueDate || null,
+        account_id: sourceAccountId || null,
+        date: todayISO(),
+        rate_used: formEffectiveRate,
+        bcv_rate_used: formBcv,
+        method_id: selectedFormAccount ? formMethodId || null : null,
+        fee_amount: selectedFormAccount ? round4(feeVal) : 0,
+        note: formNote.trim(),
+      })
+      if (res.ok) setShowForm(false)
     } finally {
       setSubmitting(false)
     }
   }
 
-  const openPayModal = (debt) => {
-    setEditingDebtId(null)
-    setPayingDebtId(debt.id)
-    setPayCurrency(debt.currency)
-    setPayAmount('')
-    setPayDate(todayISO())
-    setPayNote('')
-  }
-
-  const handlePaySubmit = async (e, debt) => {
-    e.preventDefault()
-    if (submittingPay) return
-    const num = parseFloat(payAmount)
-    if (!num || num <= 0) return
-
-    setSubmittingPay(true)
-    try {
-      const amountInDebtCurrency = convertCurrency(num, payCurrency, debt.currency, rate, bcvRate)
-
-      await onPayDebt(debt, {
-        amount: num,
-        currency: payCurrency,
-        rate_used: payCurrency === 'USD_BCV' ? bcvRate : rate,
-        amount_in_debt_currency: amountInDebtCurrency,
-        account_id: payAccountId || null,
-        paid_at: payDate,
-        note: payNote.trim(),
-      })
-
-      setPayingDebtId(null)
-    } finally {
-      setSubmittingPay(false)
-    }
-  }
-
   const isReceivable = direction === 'receivable'
-  const payableCount = data.debts.filter(
-    (d) => d.status !== 'paid' && (d.direction || 'payable') === 'payable'
-  ).length
-  const receivableCount = data.debts.filter(
-    (d) => d.status !== 'paid' && d.direction === 'receivable'
-  ).length
-  const visibleDebts = data.debts.filter((d) => (d.direction || 'payable') === direction)
+  const payDebt = payDebtId ? debts.find((d) => d.id === payDebtId) : null
 
   return (
     <div className="space-y-4">
-      {/* Cabecera: Selector Lo que debo / Me deben + Botón Registrar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex rounded-xl bg-surface-subtle p-1 text-xs font-medium">
           <button
@@ -162,7 +267,7 @@ export default function Debts({
             onClick={() => {
               setDirection('payable')
               setEditingDebtId(null)
-              setPayingDebtId(null)
+              setPayDebtId(null)
             }}
             className={`rounded-lg px-4 py-2 transition ${
               direction === 'payable'
@@ -177,7 +282,7 @@ export default function Debts({
             onClick={() => {
               setDirection('receivable')
               setEditingDebtId(null)
-              setPayingDebtId(null)
+              setPayDebtId(null)
             }}
             className={`rounded-lg px-4 py-2 transition ${
               direction === 'receivable'
@@ -189,18 +294,28 @@ export default function Debts({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowForm(true)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          {isReceivable ? 'Registrar préstamo' : 'Registrar deuda'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
+            <input
+              type="checkbox"
+              checked={showArchived}
+              onChange={(e) => setShowArchived(e.target.checked)}
+              className="rounded border-border-strong accent-accent"
+            />
+            Mostrar archivados
+          </label>
+          <button
+            type="button"
+            onClick={openCreateForm}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {isReceivable ? 'Registrar préstamo' : 'Registrar deuda'}
+          </button>
+        </div>
       </div>
 
-      {/* Lista de Deudas / Préstamos */}
-      {loadingData && data.debts.length === 0 ? (
+      {loadingData && debts.length === 0 ? (
         <div className="divide-y divide-border rounded-2xl border border-border bg-surface animate-pulse" aria-busy="true">
           {[1, 2, 3].map((i) => (
             <div key={i} className="space-y-3 p-5">
@@ -226,7 +341,7 @@ export default function Debts({
           </p>
           <button
             type="button"
-            onClick={() => setShowForm(true)}
+            onClick={openCreateForm}
             className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -236,36 +351,41 @@ export default function Debts({
       ) : (
         <div className="divide-y divide-border rounded-2xl border border-border bg-surface">
           {visibleDebts.map((debt) => {
-            const total = Number(debt.total_amount)
-            const paid = Number(debt.paid_amount)
-            const remaining = Math.max(0, total - paid)
-            const pct = total > 0 ? Math.min(100, (paid / total) * 100) : 0
-            const payments = data.debt_payments.filter((p) => p.debt_id === debt.id)
+            const total = Number(debt.total_amount) || 0
+            const state = debtStates.get(debt.id) || { paid: 0, remaining: total, history: [], progress: 0 }
+            const paid = state.paid
+            const remaining = state.remaining
+            const isSettled = isDebtSettled(state)
+            const pct = state.progress || 0
             const isExpanded = expandedId === debt.id
             const dLeft = daysUntil(debt.due_date)
+            const isArchived = Boolean(debt.archived_at)
+            const debtIsReceivable = debt.direction === 'receivable'
 
             return (
-              <div
-                key={debt.id}
-                className={`p-4 sm:p-5 transition ${
-                  debt.status === 'paid' ? 'opacity-70' : ''
-                }`}
-              >
+              <div key={debt.id} className={`min-w-0 p-4 transition sm:p-5 ${isArchived ? 'opacity-70' : ''}`}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      {debt.status === 'paid' ? (
-                        <CheckCircle2 className="h-4 w-4 text-positive" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isSettled ? (
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-positive" />
                       ) : (
-                        <Clock className="h-4 w-4 text-warning" />
+                        <Clock className="h-4 w-4 shrink-0 text-warning" />
                       )}
-                      <h3 className="text-base font-semibold text-ink">{debt.creditor}</h3>
-                      <span className="rounded-md bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+                      <h3 className="min-w-0 break-words text-base font-semibold text-ink">
+                        {debt.creditor}
+                      </h3>
+                      <span className="shrink-0 rounded-md bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted">
                         {debt.currency === 'USD_BCV' ? '$ BCV' : debt.currency}
                       </span>
+                      {isArchived && (
+                        <span className="shrink-0 rounded-md bg-surface-subtle px-2 py-0.5 text-[10px] font-medium text-ink-muted">
+                          Archivada
+                        </span>
+                      )}
                     </div>
-                    <p className="mt-0.5 text-xs text-ink-muted">{debt.description}</p>
-                    {debt.due_date && debt.status !== 'paid' && (
+                    <p className="mt-0.5 break-words text-xs text-ink-muted">{debt.description}</p>
+                    {debt.due_date && !isSettled && !isArchived && (
                       <p
                         className={`mt-1 text-xs font-medium tabular-nums ${
                           dLeft < 0
@@ -277,36 +397,47 @@ export default function Debts({
                       >
                         Próximo pago: {debt.due_date}{' '}
                         {dLeft < 0
-                          ? `(Vencida hace ${Math.abs(dLeft)} días)`
+                          ? `(Vencida hace ${Math.abs(dLeft)} ${Math.abs(dLeft) === 1 ? 'día' : 'días'})`
                           : dLeft === 0
                           ? '(Hoy)'
-                          : `(en ${dLeft} días)`}
+                          : `(en ${dLeft} ${dLeft === 1 ? 'día' : 'días'})`}
                       </p>
                     )}
                   </div>
 
-                  <div className="text-right">
-                    <p className="text-xs text-ink-subtle">Restante</p>
-                    <p className="text-lg font-bold tabular-nums text-ink">
-                      {formatCurrency(remaining, debt.currency)}
-                    </p>
-                    {debt.currency === 'VES' && remaining > 0 && (
-                      <p className="font-mono text-[11px] tabular-nums text-ink-subtle">
-                        ≈ {formatUSDT(toUSDT(remaining, 'VES', rate, bcvRate))}
+                  {isSettled ? (
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-positive-soft px-2.5 py-1 text-[11px] font-semibold text-positive">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {debtIsReceivable ? 'Cobrada' : 'Saldada'}
+                      </span>
+                      <span className="whitespace-nowrap text-[11px] tabular-nums text-ink-subtle">
+                        {formatCurrency(total, debt.currency)}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="max-w-[50%] shrink-0 text-right">
+                      <p className="text-xs text-ink-subtle">Restante</p>
+                      <p className="break-words text-lg font-bold tabular-nums text-ink">
+                        {formatCurrency(remaining, debt.currency)}
                       </p>
-                    )}
-                    {debt.currency === 'USD_BCV' && remaining > 0 && (
-                      <p className="font-mono text-[11px] tabular-nums text-ink-subtle">
-                        ≈ {formatVES(toVES(remaining, 'USD_BCV', rate, bcvRate))} ·{' '}
-                        {formatUSDT(toUSDT(remaining, 'USD_BCV', rate, bcvRate))}
-                      </p>
-                    )}
-                  </div>
+                      {debt.currency === 'VES' && remaining > 0 && (
+                        <p className="break-words font-mono text-[11px] tabular-nums text-ink-subtle">
+                          ≈ {formatUSDT(toUSDT(remaining, 'VES', rate, bcvRate))}
+                        </p>
+                      )}
+                      {debt.currency === 'USD_BCV' && remaining > 0 && (
+                        <p className="break-words font-mono text-[11px] tabular-nums text-ink-subtle">
+                          ≈ {formatVES(toVES(remaining, 'USD_BCV', rate, bcvRate))} ·{' '}
+                          {formatUSDT(toUSDT(remaining, 'USD_BCV', rate, bcvRate))}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
 
-                {/* Barra de progreso */}
                 <div className="mt-3">
-                  <div className="mb-1 flex justify-between text-xs tabular-nums text-ink-subtle">
+                  <div className="mb-1 flex flex-wrap justify-between gap-x-2 gap-y-0.5 text-xs tabular-nums text-ink-subtle">
                     <span>Pagado: {formatCurrency(paid, debt.currency)}</span>
                     <span>
                       Total: {formatCurrency(total, debt.currency)} ({pct.toFixed(0)}%)
@@ -315,24 +446,26 @@ export default function Debts({
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle">
                     <div
                       className={`h-full rounded-full transition-all ${
-                        debt.status === 'paid' ? 'bg-positive' : 'bg-accent'
+                        isSettled ? 'bg-positive' : 'bg-accent'
                       }`}
                       style={{ width: `${pct}%` }}
                     />
                   </div>
                 </div>
 
-                {/* Acciones */}
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    {debt.status !== 'paid' && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!isSettled && !isArchived && (
                       <button
                         type="button"
-                        onClick={() => openPayModal(debt)}
+                        onClick={() => {
+                          setEditingDebtId(null)
+                          setPayDebtId(debt.id)
+                        }}
                         className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover"
                       >
                         <DollarSign className="h-3.5 w-3.5" />
-                        {isReceivable ? 'Registrar cobro' : 'Registrar abono'}
+                        {debtIsReceivable ? 'Registrar cobro' : 'Registrar abono'}
                       </button>
                     )}
 
@@ -346,41 +479,48 @@ export default function Debts({
                       ) : (
                         <ChevronDown className="h-3.5 w-3.5" />
                       )}
-                      Pagos ({payments.length})
+                      Historial ({state.history.length})
                     </button>
                   </div>
 
                   <div className="flex items-center gap-1">
+                    {!isArchived && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPayDebtId(null)
+                          setConfirmDeleteId(null)
+                          setEditingDebtId(editingDebtId === debt.id ? null : debt.id)
+                          setEditForm({
+                            creditor: debt.creditor || '',
+                            description: debt.description || '',
+                            total_amount: formatInputNumber(debt.total_amount),
+                            currency: debt.currency || 'USDT',
+                            due_date: debt.due_date || '',
+                          })
+                        }}
+                        className="rounded-lg p-1.5 text-ink-subtle transition hover:bg-surface-subtle hover:text-ink"
+                        aria-label="Editar deuda"
+                        title="Editar deuda"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => {
-                        setPayingDebtId(null)
-                        setEditingDebtId(editingDebtId === debt.id ? null : debt.id)
-                        setEditForm({
-                          creditor: debt.creditor || '',
-                          description: debt.description || '',
-                          total_amount: String(debt.total_amount ?? ''),
-                          currency: debt.currency || 'USDT',
-                          due_date: debt.due_date || '',
-                        })
-                      }}
+                      onClick={() => actions.updateDebt({ debt_id: debt.id, archived: !isArchived })}
                       className="rounded-lg p-1.5 text-ink-subtle transition hover:bg-surface-subtle hover:text-ink"
-                      aria-label="Editar deuda"
-                      title="Editar deuda"
+                      aria-label={isArchived ? 'Restaurar deuda' : 'Archivar deuda'}
+                      title={isArchived ? 'Restaurar' : 'Archivar'}
                     >
-                      <Pencil className="h-4 w-4" />
+                      {isArchived ? <RotateCcw className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
                     </button>
                     <button
                       type="button"
                       disabled={deletingId === debt.id}
-                      onClick={async () => {
-                        setDeletingId(debt.id)
-                        try {
-                          await onDeleteDebt(debt.id)
-                        } finally {
-                          setDeletingId(null)
-                        }
-                      }}
+                      onClick={() =>
+                        setConfirmDeleteId(confirmDeleteId === debt.id ? null : debt.id)
+                      }
                       className="rounded-lg p-1.5 text-ink-subtle transition hover:bg-negative-soft hover:text-negative disabled:opacity-50"
                       aria-label="Eliminar deuda"
                       title="Eliminar deuda"
@@ -394,28 +534,79 @@ export default function Debts({
                   </div>
                 </div>
 
-                {/* Formulario inline de edición */}
+                {confirmDeleteId === debt.id && (
+                  <div className="mt-3 rounded-xl border border-negative/30 bg-negative-soft p-3 text-xs">
+                    {state.history.length > 0 ? (
+                      <>
+                        <p className="font-semibold text-negative">
+                          No se puede eliminar: tiene movimientos vinculados.
+                        </p>
+                        <p className="mt-1 text-ink-muted">
+                          Archívala para ocultarla sin perder el historial.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="mt-2 rounded-lg border border-border bg-surface px-3 py-1 text-xs font-medium text-ink-muted hover:text-ink"
+                        >
+                          Entendido
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <p className="font-semibold text-negative">
+                          ¿Eliminar {debt.creditor}?
+                        </p>
+                        <div className="mt-2 flex gap-2">
+                          <button
+                            type="button"
+                            disabled={deletingId === debt.id}
+                            onClick={async () => {
+                              setDeletingId(debt.id)
+                              try {
+                                const res = await actions.deleteDebt(debt.id)
+                                if (res.ok) setConfirmDeleteId(null)
+                              } finally {
+                                setDeletingId(null)
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-negative px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                          >
+                            {deletingId === debt.id && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                            {deletingId === debt.id ? 'Eliminando...' : 'Sí, eliminar'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-ink-muted hover:text-ink"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+
                 {editingDebtId === debt.id && (
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault()
                       if (submittingEdit) return
-                      const nextTotal = parseFloat(editForm.total_amount)
-                      if (!editForm.creditor.trim() || !nextTotal || nextTotal <= 0) return
+                      const nextTotal = parseAmount(editForm.total_amount)
+                      if (!editForm.creditor.trim() || !Number.isFinite(nextTotal) || nextTotal <= 0) return
                       setSubmittingEdit(true)
                       try {
-                        const paidAmt = Number(debt.paid_amount || 0)
-                        const nextStatus =
-                          paidAmt >= nextTotal - 0.005 ? 'paid' : paidAmt > 0 ? 'partial' : 'pending'
-                        await onUpdateDebt(debt.id, {
+                        const res = await actions.updateDebt({
+                          debt_id: debt.id,
                           creditor: editForm.creditor.trim(),
-                          description: editForm.description.trim() || 'Deuda personal',
+                          description: editForm.description.trim(),
                           total_amount: nextTotal,
                           currency: editForm.currency,
                           due_date: editForm.due_date || null,
-                          status: nextStatus,
+                          clear_due: !editForm.due_date && Boolean(debt.due_date),
                         })
-                        setEditingDebtId(null)
+                        if (res.ok) setEditingDebtId(null)
                       } finally {
                         setSubmittingEdit(false)
                       }
@@ -437,23 +628,24 @@ export default function Debts({
                       onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
                       className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
                     />
-                    <input
-                      type="number"
-                      step="0.01"
+                    <AmountInput
                       required
                       placeholder="Monto total"
                       value={editForm.total_amount}
                       onChange={(e) => setEditForm({ ...editForm, total_amount: e.target.value })}
-                      className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink outline-none focus:border-accent"
+                      className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
                     />
                     <select
                       value={editForm.currency}
+                      disabled={state.history.length > 0}
                       onChange={(e) => setEditForm({ ...editForm, currency: e.target.value })}
-                      className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
+                      className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent disabled:opacity-60"
                     >
-                      <option value="USDT">USDT</option>
-                      <option value="USD_BCV">$ BCV</option>
-                      <option value="VES">Bs. (VES)</option>
+                      {CURRENCY_OPTIONS.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.label}
+                        </option>
+                      ))}
                     </select>
                     <input
                       type="date"
@@ -461,6 +653,11 @@ export default function Debts({
                       onChange={(e) => setEditForm({ ...editForm, due_date: e.target.value })}
                       className="sm:col-span-2 rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink outline-none focus:border-accent"
                     />
+                    <p className="text-[11px] text-ink-subtle sm:col-span-2">
+                      {state.history.length > 0
+                        ? 'La moneda no se puede cambiar porque la deuda ya tiene movimientos. El total no puede ser menor a lo pagado.'
+                        : 'Esta deuda aún no tiene movimientos.'}
+                    </p>
                     <div className="flex gap-2 sm:col-span-2">
                       <button
                         type="submit"
@@ -481,97 +678,73 @@ export default function Debts({
                   </form>
                 )}
 
-                {/* Formulario inline de abono */}
-                {payingDebtId === debt.id && (
-                  <form
-                    onSubmit={(e) => handlePaySubmit(e, debt)}
-                    className="mt-3 grid grid-cols-1 gap-2 rounded-xl border border-border bg-surface-subtle/60 p-3 sm:grid-cols-2"
-                  >
-                    <input
-                      type="number"
-                      step="0.01"
-                      required
-                      placeholder={`Monto (máx ${remaining.toFixed(2)})`}
-                      value={payAmount}
-                      onChange={(e) => setPayAmount(e.target.value)}
-                      className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink outline-none focus:border-accent"
-                      autoFocus
-                    />
-                    <select
-                      value={payCurrency}
-                      onChange={(e) => setPayCurrency(e.target.value)}
-                      className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
-                    >
-                      <option value="USDT">Pagar en USDT</option>
-                      <option value="USD_BCV">Pagar en $ BCV</option>
-                      <option value="VES">Pagar en Bs.</option>
-                    </select>
-                    <select
-                      value={payAccountId}
-                      onChange={(e) => setPayAccountId(e.target.value)}
-                      className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
-                    >
-                      {data.accounts.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {isReceivable ? 'Recibir en:' : 'Desde:'} {a.name} ({formatCurrency(a.balance, a.currency)})
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="date"
-                      value={payDate}
-                      onChange={(e) => setPayDate(e.target.value)}
-                      className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink outline-none focus:border-accent"
-                    />
-                    <input
-                      type="text"
-                      placeholder="Nota del pago (opcional)"
-                      value={payNote}
-                      onChange={(e) => setPayNote(e.target.value)}
-                      className="sm:col-span-2 rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
-                    />
-                    <div className="flex gap-2 sm:col-span-2">
-                      <button
-                        type="submit"
-                        disabled={submittingPay}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-60"
-                      >
-                        {submittingPay && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                        {submittingPay ? 'Guardando...' : 'Confirmar pago'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPayingDebtId(null)}
-                        className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-ink-muted hover:text-ink"
-                      >
-                        Cancelar
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-                {/* Historial de pagos */}
                 {isExpanded && (
                   <div className="mt-3 space-y-1.5 border-t border-border pt-3">
-                    {payments.length === 0 ? (
+                    {state.history.length === 0 ? (
                       <p className="text-xs text-ink-subtle">
-                        Aún no has registrado abonos a esta deuda.
+                        Aún no hay movimientos vinculados a esta deuda.
                       </p>
                     ) : (
-                      payments.map((p) => (
-                        <div
-                          key={p.id}
-                          className="flex items-center justify-between rounded-lg bg-surface-subtle/60 px-3 py-2 text-xs"
-                        >
-                          <div>
-                            <span className="font-medium tabular-nums text-ink">{p.paid_at}</span>
-                            {p.note && <span className="ml-2 text-ink-muted">· {p.note}</span>}
+                      state.history.map((m) => {
+                        const voided = m.status === 'voided'
+                        const legs = legsByMovement.get(m.id) || []
+                        const accNames = legs
+                          .filter((l) => l.account_id)
+                          .map((l) => accountById.get(l.account_id)?.name || 'Cuenta')
+                          .join(', ')
+                        const methodLabel =
+                          methodById.get(m.method_id)?.name || m.method_name
+                        return (
+                          <div
+                            key={m.id}
+                            className={`flex items-start justify-between gap-2 rounded-lg bg-surface-subtle/60 px-3 py-2 text-xs ${
+                              voided ? 'opacity-60' : ''
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <span className={`font-medium text-ink ${voided ? 'line-through' : ''}`}>
+                                {MOVEMENT_TYPE_LABELS[m.type] || m.type}
+                              </span>
+                              <span className="ml-2 tabular-nums text-ink-muted">{m.date}</span>
+                              {voided && (
+                                <span className="ml-1.5 rounded bg-negative-soft px-1.5 py-0.5 text-[10px] font-semibold text-negative">
+                                  Anulado
+                                </span>
+                              )}
+                              {accNames && (
+                                <p className="mt-0.5 text-[11px] text-ink-subtle">{accNames}</p>
+                              )}
+                              {m.note && (
+                                <p className="mt-0.5 break-words text-[11px] text-ink-muted">
+                                  {m.note}
+                                </p>
+                              )}
+                              {m.currency !== debt.currency && m.debt_amount != null && (
+                                <p className="mt-0.5 text-[11px] text-ink-subtle">
+                                  Aplicado: {formatCurrency(m.debt_amount, debt.currency)}
+                                </p>
+                              )}
+                              {methodLabel && (
+                                <p className="mt-0.5 text-[11px] text-ink-subtle">
+                                  {methodLabel}
+                                  {Number(m.fee_amount) > 0
+                                    ? ` · comisión ${formatCurrency(m.fee_amount, m.fee_currency || m.currency)}`
+                                    : ''}
+                                </p>
+                              )}
+                            </div>
+                            <span
+                              className={`shrink-0 whitespace-nowrap font-semibold tabular-nums ${
+                                m.type === 'debt_collection' || m.type === 'debt_borrow'
+                                  ? 'text-positive'
+                                  : 'text-negative'
+                              }`}
+                            >
+                              {formatCurrency(m.amount, m.currency)}
+                            </span>
                           </div>
-                          <span className="font-semibold tabular-nums text-positive">
-                            {formatCurrency(p.amount, p.currency)}
-                          </span>
-                        </div>
-                      ))
+                        )
+                      })
                     )}
                   </div>
                 )}
@@ -581,7 +754,7 @@ export default function Debts({
         </div>
       )}
 
-      {/* Modal de creación */}
+      {/* Modal crear deuda */}
       {showForm && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
@@ -612,9 +785,12 @@ export default function Debts({
                 <input
                   type="text"
                   required
-                  placeholder={isReceivable ? 'Ej. Carlos, María...' : 'Ej. Juan, Banco, Internet...'}
+                  placeholder={isReceivable ? 'Ej. Carlos, María…' : 'Ej. Juan, Banco, Internet…'}
                   value={creditor}
-                  onChange={(e) => setCreditor(e.target.value)}
+                  onChange={(e) => {
+                    setCreditor(e.target.value)
+                    setFormError('')
+                  }}
                   className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
                   autoFocus
                 />
@@ -622,11 +798,11 @@ export default function Debts({
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-ink-muted">
-                  {isReceivable ? 'Motivo / Concepto' : 'Concepto'}
+                  Concepto
                 </label>
                 <input
                   type="text"
-                  placeholder="Ej. Préstamo, compra, cuota..."
+                  placeholder="Ej. Préstamo, compra, cuota…"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
@@ -634,19 +810,19 @@ export default function Debts({
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
-                <div>
+                <div className="min-w-0">
                   <label className="mb-1 block text-xs font-medium text-ink-muted">Monto total</label>
-                  <input
-                    type="number"
-                    step="0.01"
+                  <AmountInput
                     required
-                    placeholder="0.00"
+                    placeholder="0,00"
                     value={totalAmount}
-                    onChange={(e) => setTotalAmount(e.target.value)}
-                    className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm tabular-nums text-ink outline-none focus:border-accent"
+                    onChange={(e) => {
+                      setTotalAmount(e.target.value)
+                      setFormError('')
+                    }}
+                    className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
                   />
                 </div>
-
                 <div>
                   <label className="mb-1 block text-xs font-medium text-ink-muted">Moneda</label>
                   <select
@@ -654,9 +830,11 @@ export default function Debts({
                     onChange={(e) => setCurrency(e.target.value)}
                     className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
                   >
-                    <option value="USDT">USDT</option>
-                    <option value="USD_BCV">$ BCV</option>
-                    <option value="VES">Bs. (VES)</option>
+                    {CURRENCY_OPTIONS.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -673,24 +851,108 @@ export default function Debts({
                 />
               </div>
 
-              {isReceivable && (
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-ink-muted">
-                    ¿De qué cuenta salió el dinero?
-                  </label>
-                  <select
-                    value={sourceAccountId}
-                    onChange={(e) => setSourceAccountId(e.target.value)}
-                    className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
-                  >
-                    <option value="">No descontar de cuenta (préstamo anterior)</option>
-                    {data.accounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name} ({formatCurrency(a.balance, a.currency)})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-ink-muted">
+                  {isReceivable ? '¿De qué cuenta salió el dinero?' : '¿De qué cuenta entró el dinero?'}
+                </label>
+                <select
+                  value={sourceAccountId}
+                  onChange={(e) => {
+                    setSourceAccountId(e.target.value)
+                    setFormFeeTouched(false)
+                  }}
+                  className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
+                >
+                  <option value="">Solo registro (no mover cuentas)</option>
+                  {activeAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} · {formatCurrency(accountBalances.get(a.id) || 0, a.currency)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {selectedFormAccount && (
+                <>
+                  {formNeedsRate && (
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-ink-muted">
+                        Tasa aplicada (Bs./USDT)
+                      </label>
+                      <AmountInput
+                        value={formRateInput}
+                        onChange={(e) => setFormRateInput(e.target.value)}
+                        className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm font-mono tabular-nums text-ink outline-none focus:border-accent"
+                      />
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="min-w-0">
+                      <label className="mb-1 block text-xs font-medium text-ink-muted">
+                        Método de pago
+                      </label>
+                      <select
+                        value={formMethodId}
+                        onChange={(e) => {
+                          setFormMethodId(e.target.value)
+                          setFormFeeTouched(false)
+                        }}
+                        className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
+                      >
+                        {formMethods.length === 0 && <option value="">Sin métodos</option>}
+                        {formMethods.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="min-w-0">
+                      <label className="mb-1 block text-xs font-medium text-ink-muted">
+                        Comisión ({selectedFormAccount.currency})
+                      </label>
+                      <AmountInput
+                        placeholder="0,00"
+                        value={formFee}
+                        onChange={(e) => {
+                          setFormFee(e.target.value)
+                          setFormFeeTouched(true)
+                        }}
+                        className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
+                      />
+                    </div>
+                  </div>
+                  {formAccountAmount > 0 && (
+                    <p className="rounded-xl bg-accent-soft px-3 py-2 text-xs text-ink">
+                      {isReceivable
+                        ? `Sale de ${selectedFormAccount.name}: ${formatCurrency(
+                            formAccountAmount + (parseAmount(formFee) || 0),
+                            selectedFormAccount.currency
+                          )}`
+                        : `Entra a ${selectedFormAccount.name}: ${formatCurrency(
+                            formAccountAmount - (parseAmount(formFee) || 0),
+                            selectedFormAccount.currency
+                          )}`}
+                    </p>
+                  )}
+                </>
+              )}
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-ink-muted">Nota (opcional)</label>
+                <input
+                  type="text"
+                  placeholder="Ej. Cuota inicial, préstamo personal…"
+                  value={formNote}
+                  onChange={(e) => setFormNote(e.target.value)}
+                  className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
+                />
+              </div>
+
+              {formError && (
+                <p className="rounded-xl bg-negative-soft px-3 py-2 text-xs font-medium text-negative">
+                  {formError}
+                </p>
               )}
 
               <div className="flex gap-2 pt-2">
@@ -707,14 +969,56 @@ export default function Debts({
                   className="inline-flex w-2/3 items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover disabled:opacity-60"
                 >
                   {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {submitting
-                    ? 'Guardando...'
-                    : isReceivable
-                    ? 'Guardar préstamo'
-                    : 'Guardar deuda'}
+                  {submitting ? 'Guardando...' : isReceivable ? 'Guardar préstamo' : 'Guardar deuda'}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal abonar / cobrar deuda */}
+      {payDebt && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pay-debt-title"
+        >
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-xl">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h3 id="pay-debt-title" className="text-base font-bold text-ink">
+                  {payDebt.direction === 'receivable' ? 'Registrar cobro' : 'Registrar abono'}
+                </h3>
+                <p className="mt-0.5 text-xs text-ink-subtle">
+                  {payDebt.creditor} · restante{' '}
+                  {formatCurrency(debtStates.get(payDebt.id)?.remaining || 0, payDebt.currency)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPayDebtId(null)}
+                aria-label="Cerrar"
+                className="rounded-lg p-1.5 text-ink-subtle hover:bg-surface-subtle hover:text-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <MovementForm
+              key={payDebt.id}
+              mode={payDebt.direction === 'receivable' ? 'debt_collection' : 'debt_payment'}
+              data={data}
+              rate={rate}
+              bcvRate={bcvRate}
+              debt={payDebt}
+              onCancel={() => setPayDebtId(null)}
+              onSubmit={async (payload) => {
+                const res = await actions.addMovement(payload)
+                if (res.ok) setPayDebtId(null)
+                return res
+              }}
+            />
           </div>
         </div>
       )}

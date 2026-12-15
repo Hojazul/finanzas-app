@@ -1,4 +1,5 @@
 import { Settings, Loader2 } from 'lucide-react'
+import { formatNumber } from '../lib/formatters'
 
 const DISPLAY_OPTIONS = [
   { id: 'USDT', label: 'USDT' },
@@ -65,7 +66,7 @@ export default function RateBar({
           >
             <span className="text-ink-subtle">Tasa:</span>
             <span className="font-mono font-semibold tabular-nums text-ink">
-              {Number(rate).toFixed(2)}
+              {formatNumber(rate)}
             </span>
           </button>
 
