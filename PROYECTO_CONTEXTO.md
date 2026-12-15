@@ -13,6 +13,7 @@ Incluye cuentas, movimientos, transferencias/cambios, deudas por pagar y por cob
 ## 3. Arquitectura y Archivos Clave
 - `docs/PLAN_REDISENO_FINANZAS.md`: plan detallado del rediseño y fases.
 - `docs/MIGRACION_BD_REDISENO.sql`: migración transaccional de BD legacy al nuevo esquema (backup en `_backup_finanzas`, datos, RPCs, RLS, validaciones).
+- `docs/FIX_CATEGORIAS_DUPLICADAS.sql`: deduplicación de categorías existentes + índice único (`user_id`, `type`, nombre normalizado).
 - `supabase_schema.sql`: esquema consolidado para instalación nueva/staging.
 - `src/App.jsx`: layout, navegación, tasas y orquestación; el estado financiero vive en `useFinanceData`.
 - `src/hooks/useFinanceData.js`: auth, carga de datos, toasts y acciones (RPCs cloud / motor local).
@@ -29,7 +30,7 @@ Incluye cuentas, movimientos, transferencias/cambios, deudas por pagar y por cob
   - `Movements.jsx` + `MovementForm.jsx`: registro de ingreso, gasto, transferencia y cambio con método/comisión y vistas previas; historial con detalle, anulación con motivo, filtros y CSV.
   - `Debts.jsx`: creación con cuenta opcional (movimiento `debt_borrow`/`debt_loan`) o solo registro; estados derivados; abonos/cobros desde cualquier cuenta con conversión y comisión; historial de movimientos vinculados; edición validada, archivo y borrado.
   - `Savings.jsx`: metas/fondos con aportes y retiros multi-moneda, comisión, pendiente por reponer derivado, historial, anulación, edición, cierre con retiro total y archivo atómico.
-  - `SettingsModal.jsx` + `PaymentMethodsSettings.jsx`: tasas, apariencia, cuenta y CRUD de métodos/comisiones.
+  - `SettingsModal.jsx` + `PaymentMethodsSettings.jsx` + `CategoriesSettings.jsx`: tasas, apariencia, cuenta, CRUD de métodos/comisiones y gestor de categorías (crear, editar nombre/color, eliminar; categoría sistema protegida).
   - `VoiceMovementButton.jsx`: captura de voz/texto, borrador revisable con `MovementForm` y confirmación; nunca guarda automáticamente.
 - `tests/core.test.mjs`: pruebas del motor local, comisiones, selectores, parser de voz y migración local v1.
 

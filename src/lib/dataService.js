@@ -240,14 +240,36 @@ export async function createCategory(category, user) {
     .from('categories')
     .insert({
       user_id: user.id,
-      name: category.name,
+      name: String(category.name || '').trim(),
       type: category.type,
       color: category.color || (category.type === 'income' ? '#067647' : '#b54708'),
       is_system: false,
     })
     .select()
     .single()
-  if (error) throw error
+  if (error) {
+    if (error.code === '23505') throw new Error('Ya existe una categoría con ese nombre')
+    throw error
+  }
+  return data
+}
+
+export async function updateCategory(categoryId, patch, user) {
+  if (!isCloudMode(user)) return local.updateCategory(categoryId, patch)
+  const record = {}
+  if (patch.name !== undefined) record.name = String(patch.name || '').trim()
+  if (patch.type !== undefined) record.type = patch.type
+  if (patch.color !== undefined) record.color = patch.color
+  const { data, error } = await supabase
+    .from('categories')
+    .update(record)
+    .eq('id', categoryId)
+    .select()
+    .single()
+  if (error) {
+    if (error.code === '23505') throw new Error('Ya existe una categoría con ese nombre')
+    throw error
+  }
   return data
 }
 

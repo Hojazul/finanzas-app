@@ -557,6 +557,18 @@ export default function MovementForm({
   const handleCreateCategory = async (e) => {
     e.preventDefault()
     if (!newCatName.trim() || creatingCat || !onAddCategory) return
+    const existing = (data.categories || []).find(
+      (c) =>
+        c.type === mode &&
+        String(c.name || '').trim().toLowerCase() === newCatName.trim().toLowerCase()
+    )
+    if (existing) {
+      setCategoryId(existing.id)
+      setNewCatName('')
+      setShowNewCat(false)
+      setError('Esa categoría ya existe; se seleccionó automáticamente.')
+      return
+    }
     setCreatingCat(true)
     try {
       const res = await onAddCategory({
@@ -593,10 +605,17 @@ export default function MovementForm({
     )
   }
 
-  const categories =
-    mode === 'income' || mode === 'expense'
-      ? (data.categories || []).filter((c) => c.type === mode && !c.is_system)
-      : []
+  const categories = (() => {
+    if (mode !== 'income' && mode !== 'expense') return []
+    const raw = (data.categories || []).filter((c) => c.type === mode && !c.is_system)
+    const seen = new Set()
+    return raw.filter((c) => {
+      const key = String(c.name || '').trim().toLowerCase()
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+  })()
 
   const targetOptions =
     mode === 'exchange'

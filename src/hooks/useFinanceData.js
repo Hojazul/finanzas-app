@@ -133,6 +133,11 @@ export function useFinanceData() {
 
     addCategory: (category) =>
       run(() => api.createCategory(category, userRef.current), 'Categoría creada'),
+    updateCategory: (categoryId, patch) =>
+      run(
+        () => api.updateCategory(categoryId, patch, userRef.current),
+        'Categoría actualizada'
+      ),
     deleteCategory: (categoryId) =>
       run(() => api.deleteCategory(categoryId, userRef.current), 'Categoría eliminada'),
 

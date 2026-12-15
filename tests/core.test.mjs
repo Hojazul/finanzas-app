@@ -276,6 +276,29 @@ test('voz: frases a borrador', () => {
   assert.match(ayer.draft.date, /^\d{4}-\d{2}-\d{2}$/)
 })
 
+test('categorías: crear, editar y evitar duplicados', () => {
+  const s = fresh()
+  const before = s.categories.length
+  const created = eng.createCategory({ name: 'Mascotas', type: 'expense', color: '#123456' })
+  assert.equal(eng.loadLocalData().categories.length, before + 1)
+  assert.throws(
+    () => eng.createCategory({ name: 'mascotas', type: 'expense' }),
+    /Ya existe/
+  )
+  const updated = eng.updateCategory(created.id, { name: 'Mascotas y Veterinario', color: '#654321' })
+  assert.equal(updated.name, 'Mascotas y Veterinario')
+  assert.equal(updated.color, '#654321')
+  assert.throws(
+    () => eng.updateCategory(created.id, { name: 'Comida y Mercado' }),
+    /Ya existe/
+  )
+  const system = s.categories.find((c) => c.is_system)
+  assert.throws(() => eng.updateCategory(system.id, { name: 'Otra' }), /sistema/)
+  assert.throws(() => eng.deleteCategory(system.id), /sistema/)
+  eng.deleteCategory(created.id)
+  assert.ok(!eng.loadLocalData().categories.some((c) => c.id === created.id))
+})
+
 test('migración local v1 conserva saldos', () => {
   store.clear()
   const v1 = {

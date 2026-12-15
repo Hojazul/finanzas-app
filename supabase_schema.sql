@@ -33,6 +33,8 @@ create table if not exists public.categories (
   created_at timestamptz not null default now()
 );
 create index if not exists categories_user_idx on public.categories(user_id);
+create unique index if not exists categories_user_type_name_uidx
+  on public.categories(user_id, type, lower(btrim(name)));
 
 create table if not exists public.payment_methods (
   id uuid primary key default gen_random_uuid(),

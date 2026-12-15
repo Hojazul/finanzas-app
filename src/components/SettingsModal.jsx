@@ -15,6 +15,7 @@ import { useLockBodyScroll } from '../lib/useLockBodyScroll'
 import { formatNumber, parseAmount } from '../lib/formatters'
 import AmountInput from './AmountInput'
 import PaymentMethodsSettings from './PaymentMethodsSettings'
+import CategoriesSettings from './CategoriesSettings'
 
 export default function SettingsModal({
   onClose,
@@ -163,6 +164,12 @@ export default function SettingsModal({
                   Métodos de pago y comisiones
                 </h3>
                 <PaymentMethodsSettings data={data} actions={actions} />
+              </section>
+              <hr className="border-border" />
+
+              <section className="space-y-3">
+                <h3 className="text-xs font-semibold text-ink-muted">Categorías</h3>
+                <CategoriesSettings data={data} actions={actions} />
               </section>
               <hr className="border-border" />
             </>

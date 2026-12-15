@@ -1390,7 +1390,13 @@ export function createCategory(category) {
   const type = category?.type
   if (!name) throw new Error('Nombre de categoría requerido')
   if (!['income', 'expense'].includes(type)) throw new Error('Tipo de categoría inválido')
-  if (state.categories.some((c) => c.type === type && c.name.toLowerCase() === name.toLowerCase())) {
+  if (
+    state.categories.some(
+      (c) =>
+        c.type === type &&
+        String(c.name || '').trim().toLowerCase() === name.toLowerCase()
+    )
+  ) {
     throw new Error('Ya existe una categoría con ese nombre')
   }
   const created = {
@@ -1405,6 +1411,33 @@ export function createCategory(category) {
   state.categories.push(created)
   writeState(state)
   return created
+}
+
+export function updateCategory(id, patch) {
+  const state = cloneState(readState())
+  const cat = state.categories.find((c) => c.id === id)
+  if (!cat) throw new Error('Categoría no encontrada')
+  if (cat.is_system) throw new Error('No se puede editar una categoría del sistema')
+
+  const nextName = patch?.name != null ? String(patch.name).trim() : cat.name
+  const nextType = patch?.type != null ? patch.type : cat.type
+  if (!nextName) throw new Error('Nombre de categoría requerido')
+  if (!['income', 'expense'].includes(nextType)) throw new Error('Tipo de categoría inválido')
+  if (
+    state.categories.some(
+      (c) =>
+        c.id !== id &&
+        c.type === nextType &&
+        String(c.name || '').trim().toLowerCase() === nextName.toLowerCase()
+    )
+  ) {
+    throw new Error('Ya existe una categoría con ese nombre')
+  }
+  cat.name = nextName
+  cat.type = nextType
+  if (patch?.color) cat.color = patch.color
+  writeState(state)
+  return cat
 }
 
 export function deleteCategory(id) {
