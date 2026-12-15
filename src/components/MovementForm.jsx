@@ -15,7 +15,12 @@ import {
   isMethodCompatible,
   round4,
 } from '../lib/fees'
-import { CURRENCY_LABELS, MOVEMENT_TYPE_LABELS, uid } from '../lib/ledger/constants'
+import {
+  CURRENCY_LABELS,
+  MOVEMENT_TYPE_LABELS,
+  sortAccountsForDisplay,
+  uid,
+} from '../lib/ledger/constants'
 import {
   getAccountBalanceMap,
   getGoalStatesMap,
@@ -71,7 +76,7 @@ export default function MovementForm({
   submitLabel,
 }) {
   const activeAccounts = useMemo(
-    () => (data.accounts || []).filter((a) => !a.archived_at),
+    () => sortAccountsForDisplay((data.accounts || []).filter((a) => !a.archived_at)),
     [data.accounts]
   )
   const paymentMethods = data.payment_methods || []
@@ -129,6 +134,9 @@ export default function MovementForm({
   const [rateInput, setRateInput] = useState(() =>
     formatRateInput(initial.rate_used || rate || 1)
   )
+  const [bcvInput, setBcvInput] = useState(() =>
+    formatRateInput(initial.bcv_rate_used || bcvRate || rate || 1)
+  )
 
   const account = activeAccounts.find((a) => a.id === accountId) || null
   const target = activeAccounts.find((a) => a.id === targetAccountId) || null
@@ -162,16 +170,37 @@ export default function MovementForm({
   const [creatingCat, setCreatingCat] = useState(false)
   const clientIdRef = useRef(uid())
 
-  const needsRate =
-    mode === 'exchange' ||
-    ((mode === 'debt_payment' || mode === 'debt_collection') &&
+  const conversionPair = (() => {
+    let fromCur = null
+    let toCur = null
+    if (mode === 'exchange') {
+      fromCur = account?.currency || null
+      toCur = target?.currency || null
+    } else if (
+      (mode === 'debt_payment' || mode === 'debt_collection') &&
       debt &&
-      account &&
-      debt.currency !== account.currency) ||
-    ((mode === 'savings_deposit' || mode === 'savings_withdrawal') &&
+      account
+    ) {
+      fromCur = account.currency
+      toCur = debt.currency
+    } else if (
+      (mode === 'savings_deposit' || mode === 'savings_withdrawal') &&
       goal &&
-      account &&
-      goal.currency !== account.currency)
+      account
+    ) {
+      fromCur = account.currency
+      toCur = goal.currency
+    }
+    if (!fromCur || !toCur || fromCur === toCur) {
+      return { needsParallel: false, needsBcv: false }
+    }
+    const curs = new Set([fromCur, toCur])
+    return {
+      needsParallel: curs.has('USDT'),
+      needsBcv:
+        curs.has('USD_BCV') && (curs.has('VES') || curs.has('USDT')),
+    }
+  })()
 
   // Ajustar método cuando cambia la cuenta/moneda
   useEffect(() => {
@@ -191,13 +220,25 @@ export default function MovementForm({
   }, [mode, data.categories, categoryId])
 
   const rateValRaw = parseAmount(rateInput)
-  const effectiveRate =
-    Number.isFinite(rateValRaw) && rateValRaw > 0
+  const bcvValRaw = parseAmount(bcvInput)
+  const effectiveRate = conversionPair.needsParallel
+    ? Number.isFinite(rateValRaw) && rateValRaw > 0
       ? rateValRaw
       : Number(rate) > 0
       ? Number(rate)
       : 1
-  const effectiveBcv = Number(bcvRate) > 0 ? Number(bcvRate) : effectiveRate
+    : Number(rate) > 0
+    ? Number(rate)
+    : 1
+  const effectiveBcv = conversionPair.needsBcv
+    ? Number.isFinite(bcvValRaw) && bcvValRaw > 0
+      ? bcvValRaw
+      : Number(bcvRate) > 0
+      ? Number(bcvRate)
+      : effectiveRate
+    : Number(bcvRate) > 0
+    ? Number(bcvRate)
+    : effectiveRate
 
   const amountNum = parseAmount(amount)
   const feeBase = useMemo(() => {
@@ -281,8 +322,18 @@ export default function MovementForm({
       feeVal = parsedFee
     }
 
-    if (needsRate && (!Number.isFinite(rateValRaw) || rateValRaw <= 0)) {
-      result.error = 'Ingresa una tasa válida mayor que cero'
+    if (
+      conversionPair.needsParallel &&
+      (!Number.isFinite(rateValRaw) || rateValRaw <= 0)
+    ) {
+      result.error = 'Ingresa una tasa válida (Bs./USDT) mayor que cero'
+      return result
+    }
+    if (
+      conversionPair.needsBcv &&
+      (!Number.isFinite(bcvValRaw) || bcvValRaw <= 0)
+    ) {
+      result.error = 'Ingresa una tasa BCV válida (Bs./$ BCV) mayor que cero'
       return result
     }
 
@@ -725,7 +776,7 @@ export default function MovementForm({
         </div>
       )}
 
-      {needsRate && (
+      {conversionPair.needsParallel && (
         <div>
           <label className="mb-1 block text-xs font-medium text-ink-muted">
             Tasa aplicada (Bs./USDT)
@@ -738,10 +789,31 @@ export default function MovementForm({
             }}
             className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm font-mono tabular-nums text-ink outline-none focus:border-accent"
           />
-          <p className="mt-1 text-[11px] text-ink-subtle">
-            BCV de referencia: {formatCurrency(effectiveBcv, 'VES').replace('Bs. ', '')} Bs./$ BCV
-          </p>
         </div>
+      )}
+
+      {conversionPair.needsBcv && (
+        <div>
+          <label className="mb-1 block text-xs font-medium text-ink-muted">
+            Tasa BCV (Bs./$ BCV)
+          </label>
+          <AmountInput
+            value={bcvInput}
+            onChange={(e) => {
+              setBcvInput(e.target.value)
+              setError('')
+            }}
+            className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm font-mono tabular-nums text-ink outline-none focus:border-accent"
+          />
+        </div>
+      )}
+
+      {(conversionPair.needsParallel || conversionPair.needsBcv) && (
+        <p className="text-[11px] text-ink-subtle">
+          {conversionPair.needsParallel && conversionPair.needsBcv
+            ? 'Se usan ambas tasas para convertir entre USDT y $ BCV vía bolívares.'
+            : 'Puedes ajustar la tasa usada para esta operación.'}
+        </p>
       )}
 
       <div className="grid grid-cols-2 gap-2.5">

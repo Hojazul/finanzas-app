@@ -32,7 +32,11 @@ import {
 } from '../lib/formatters'
 import { useLockBodyScroll } from '../lib/useLockBodyScroll'
 import AmountInput from './AmountInput'
-import { CURRENCY_OPTIONS, CURRENCY_LABELS } from '../lib/ledger/constants'
+import {
+  CURRENCY_OPTIONS,
+  CURRENCY_LABELS,
+  sortAccountsForDisplay,
+} from '../lib/ledger/constants'
 import {
   getAccountBalanceMap,
   getAccountMovementCountMap,
@@ -121,7 +125,8 @@ export default function Dashboard({
     [data.debts, debtStates, rate, bcvRate]
   )
 
-  const activeAccounts = accounts.filter((a) => !a.archived_at)
+  const sortedAccounts = sortAccountsForDisplay(accounts)
+  const activeAccounts = sortedAccounts.filter((a) => !a.archived_at)
 
   useEffect(() => {
     if (!showManageAccounts) return
@@ -720,7 +725,7 @@ export default function Dashboard({
               <p className="py-6 text-center text-xs text-ink-subtle">No hay cuentas registradas.</p>
             ) : (
               <div className="divide-y divide-border">
-                {accounts.map((acc) => {
+                {sortedAccounts.map((acc) => {
                   const balance = balances.get(acc.id) || 0
                   const movCount = movementCounts.get(acc.id) || 0
                   const canEditOpening = movCount === 0

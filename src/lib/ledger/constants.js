@@ -12,6 +12,20 @@ export const CURRENCY_OPTIONS = [
   { id: 'USD_BCV', label: '$ BCV' },
 ]
 
+const ACCOUNT_CURRENCY_PRIORITY = { VES: 0, USD_BCV: 1, USDT: 2 }
+
+/**
+ * Orden visual de cuentas: primero Bs. (VES), luego $ BCV y al final USDT.
+ * No modifica datos ni reglas; solo el orden en selectores/listas.
+ */
+export function sortAccountsForDisplay(accounts = []) {
+  return [...accounts].sort((a, b) => {
+    const pa = ACCOUNT_CURRENCY_PRIORITY[a.currency] ?? 9
+    const pb = ACCOUNT_CURRENCY_PRIORITY[b.currency] ?? 9
+    return pa - pb
+  })
+}
+
 export const MOVEMENT_TYPES = {
   INCOME: 'income',
   EXPENSE: 'expense',

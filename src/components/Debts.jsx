@@ -31,6 +31,7 @@ import { useLockBodyScroll } from '../lib/useLockBodyScroll'
 import {
   CURRENCY_OPTIONS,
   MOVEMENT_TYPE_LABELS,
+  sortAccountsForDisplay,
 } from '../lib/ledger/constants'
 import {
   getDebtStatesMap,
@@ -82,6 +83,7 @@ export default function Debts({
   const [formFee, setFormFee] = useState('0')
   const [formFeeTouched, setFormFeeTouched] = useState(false)
   const [formRateInput, setFormRateInput] = useState(formatInputNumber(Number(Number(rate || 1).toFixed(4))))
+  const [formBcvInput, setFormBcvInput] = useState(formatInputNumber(Number(Number(bcvRate || rate || 1).toFixed(4))))
   const [formNote, setFormNote] = useState('')
   const [formError, setFormError] = useState('')
 
@@ -110,7 +112,10 @@ export default function Debts({
     [paymentMethods]
   )
 
-  const activeAccounts = accounts.filter((a) => !a.archived_at)
+  const activeAccounts = useMemo(
+    () => sortAccountsForDisplay(accounts.filter((a) => !a.archived_at)),
+    [accounts]
+  )
 
   const payableCount = debts.filter(
     (d) =>
@@ -150,13 +155,34 @@ export default function Debts({
 
   const formTotalNum = parseAmount(totalAmount)
   const formRateRaw = parseAmount(formRateInput)
+  const formBcvRaw = parseAmount(formBcvInput)
   const formRateVal =
     Number.isFinite(formRateRaw) && formRateRaw > 0 ? formRateRaw : Number(rate) || 1
-  const formBcv = Number(bcvRate) > 0 ? Number(bcvRate) : formRateVal
-  const formNeedsRate = Boolean(
-    selectedFormAccount && currency !== selectedFormAccount.currency
-  )
-  const formEffectiveRate = formNeedsRate ? formRateVal : Number(rate) || 1
+  const formBcvVal =
+    Number.isFinite(formBcvRaw) && formBcvRaw > 0
+      ? formBcvRaw
+      : Number(bcvRate) > 0
+      ? Number(bcvRate)
+      : formRateVal
+  const formPair = (() => {
+    if (!selectedFormAccount || currency === selectedFormAccount.currency) {
+      return { needsParallel: false, needsBcv: false }
+    }
+    const curs = new Set([currency, selectedFormAccount.currency])
+    return {
+      needsParallel: curs.has('USDT'),
+      needsBcv:
+        curs.has('USD_BCV') && (curs.has('VES') || curs.has('USDT')),
+    }
+  })()
+  const formEffectiveRate = formPair.needsParallel
+    ? formRateVal
+    : Number(rate) || 1
+  const formEffectiveBcv = formPair.needsBcv
+    ? formBcvVal
+    : Number(bcvRate) > 0
+    ? Number(bcvRate)
+    : formEffectiveRate
   const formAccountAmount = useMemo(() => {
     if (
       !selectedFormAccount ||
@@ -171,10 +197,10 @@ export default function Debts({
         currency,
         selectedFormAccount.currency,
         formEffectiveRate,
-        formBcv
+        formEffectiveBcv
       )
     )
-  }, [selectedFormAccount, formTotalNum, currency, formEffectiveRate, formBcv])
+  }, [selectedFormAccount, formTotalNum, currency, formEffectiveRate, formEffectiveBcv])
 
   useEffect(() => {
     if (!showForm || formFeeTouched || !selectedFormAccount) return
@@ -201,6 +227,7 @@ export default function Debts({
     setFormFee('0')
     setFormFeeTouched(false)
     setFormRateInput(formatInputNumber(Number(Number(rate || 1).toFixed(4))))
+    setFormBcvInput(formatInputNumber(Number(Number(bcvRate || rate || 1).toFixed(4))))
     setFormNote('')
     setFormError('')
     setShowForm(true)
@@ -227,8 +254,12 @@ export default function Debts({
       }
       feeVal = parsedFee
     }
-    if (formNeedsRate && (!Number.isFinite(formRateRaw) || formRateRaw <= 0)) {
-      setFormError('Ingresa una tasa válida')
+    if (formPair.needsParallel && (!Number.isFinite(formRateRaw) || formRateRaw <= 0)) {
+      setFormError('Ingresa una tasa válida (Bs./USDT)')
+      return
+    }
+    if (formPair.needsBcv && (!Number.isFinite(formBcvRaw) || formBcvRaw <= 0)) {
+      setFormError('Ingresa una tasa BCV válida (Bs./$ BCV)')
       return
     }
     setFormError('')
@@ -244,7 +275,7 @@ export default function Debts({
         account_id: sourceAccountId || null,
         date: todayISO(),
         rate_used: formEffectiveRate,
-        bcv_rate_used: formBcv,
+        bcv_rate_used: formEffectiveBcv,
         method_id: selectedFormAccount ? formMethodId || null : null,
         fee_amount: selectedFormAccount ? round4(feeVal) : 0,
         note: formNote.trim(),
@@ -874,7 +905,7 @@ export default function Debts({
 
               {selectedFormAccount && (
                 <>
-                  {formNeedsRate && (
+                  {formPair.needsParallel && (
                     <div>
                       <label className="mb-1 block text-xs font-medium text-ink-muted">
                         Tasa aplicada (Bs./USDT)
@@ -882,6 +913,18 @@ export default function Debts({
                       <AmountInput
                         value={formRateInput}
                         onChange={(e) => setFormRateInput(e.target.value)}
+                        className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm font-mono tabular-nums text-ink outline-none focus:border-accent"
+                      />
+                    </div>
+                  )}
+                  {formPair.needsBcv && (
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-ink-muted">
+                        Tasa BCV (Bs./$ BCV)
+                      </label>
+                      <AmountInput
+                        value={formBcvInput}
+                        onChange={(e) => setFormBcvInput(e.target.value)}
                         className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm font-mono tabular-nums text-ink outline-none focus:border-accent"
                       />
                     </div>

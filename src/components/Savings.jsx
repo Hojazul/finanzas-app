@@ -25,6 +25,7 @@ import { useLockBodyScroll } from '../lib/useLockBodyScroll'
 import {
   CURRENCY_OPTIONS,
   MOVEMENT_TYPE_LABELS,
+  sortAccountsForDisplay,
 } from '../lib/ledger/constants'
 import {
   buildLegsByMovement,
@@ -71,7 +72,10 @@ export default function Savings({
   const accounts = data.accounts || []
   const movements = data.movements || []
   const legs = data.movement_legs || []
-  const activeAccounts = accounts.filter((a) => !a.archived_at)
+  const activeAccounts = useMemo(
+    () => sortAccountsForDisplay(accounts.filter((a) => !a.archived_at)),
+    [accounts]
+  )
 
   const goalStates = useMemo(() => getGoalStatesMap(goals, movements, legs), [goals, movements, legs])
   const legsByMovement = useMemo(() => buildLegsByMovement(legs), [legs])
