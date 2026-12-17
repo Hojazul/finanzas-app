@@ -308,6 +308,39 @@ test('voz: frases a borrador', () => {
   assert.match(ayer.draft.date, /^\d{4}-\d{2}-\d{2}$/)
 })
 
+test('voz: BCV hablado, dólares por defecto y nota vacía', () => {
+  const s = fresh()
+  const state = eng.loadLocalData()
+  assert.ok(s)
+
+  const bcvs = [
+    'Recibí 50 dólares al BCV',
+    'Recibí 50 dólares al b c v',
+    'Recibí 50 dólares al be ce ve',
+    'Recibí 50 dólares al bese',
+    'Recibí 50 dólares',
+  ]
+  for (const frase of bcvs) {
+    const r = parseVoiceCommand(frase, state)
+    assert.equal(r.draft.type, 'income', frase)
+    assert.equal(r.draft.currency, 'USD_BCV', frase)
+    assert.equal(r.draft.amount, 50, frase)
+    assert.deepEqual(r.warnings, [], frase)
+    assert.equal(r.draft.note, '', frase)
+  }
+
+  // Con Binance en la frase, "dólares" sigue siendo ambiguo.
+  const ambiguo = parseVoiceCommand('Recibí 50 dólares en Binance', state)
+  assert.equal(ambiguo.draft.currency, null)
+  assert.ok(ambiguo.warnings.length > 0)
+
+  // Aporte a una meta que no existe: detecta el tipo y pide elegir el apartado.
+  const aporteSinMeta = parseVoiceCommand('Aporté 30 USDT a la meta Viaje', state)
+  assert.equal(aporteSinMeta.draft.type, 'savings_deposit')
+  assert.ok(aporteSinMeta.missing.includes('apartado'))
+  assert.ok(aporteSinMeta.warnings.some((w) => w.includes('aporte')))
+})
+
 test('voz: variantes del reconocedor y comisiones por defecto', () => {
   // Normalización pura (sin depender del parser).
   assert.equal(normalizeSpeechText('U ese de'), 'usdt')

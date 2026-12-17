@@ -227,6 +227,11 @@ function hasWord(text, words) {
  * minúsculas y sin tildes) antes de parsear montos y entidades.
  */
 const SPEECH_CONFUSIONS = [
+  // "BCV" dicho con letras o mal transcrito.
+  [/\bb\s+c\s+v\b/g, 'bcv'],
+  [/\bbe\s+ce\s+uve\b/g, 'bcv'],
+  [/\bbe\s+ce\s+ve\b/g, 'bcv'],
+  [/\bbese\b/g, 'bcv'],
   [/\bu\s+(?:ese|es)\s+de\b/g, 'usdt'],
   [/\busd\s+t\b/g, 'usdt'],
   [/\bt\s+usdt\b/g, 'usdt'],
@@ -337,7 +342,7 @@ export function parseVoiceCommand(rawText, data = {}) {
     fee_currency: null,
     rate_used: null,
     date: dateFromText(text),
-    note: original,
+    note: '',
     replenish: false,
   }
 
@@ -399,8 +404,11 @@ export function parseVoiceCommand(rawText, data = {}) {
     if (nearCurrency === 'USD') {
       if (detected.currency) {
         draft.currency = detected.currency
-      } else {
+      } else if (/\b(binance|usdt|tether)\b/.test(text)) {
         warnings.push('La moneda "dólares" es ambigua: elige USDT o $ BCV en el borrador.')
+      } else {
+        // Por defecto, "dólares" sin más es $ BCV (tasa oficial).
+        draft.currency = 'USD_BCV'
       }
     } else if (nearCurrency) {
       draft.currency = nearCurrency
@@ -410,7 +418,11 @@ export function parseVoiceCommand(rawText, data = {}) {
   if (!draft.currency) {
     if (detected.currency) draft.currency = detected.currency
     else if (detected.ambiguous) {
-      warnings.push('No quedó claro si son USDT o $ BCV; revisa la moneda.')
+      if (/\b(binance|usdt|tether)\b/.test(text)) {
+        warnings.push('No quedó claro si son USDT o $ BCV; revisa la moneda.')
+      } else {
+        draft.currency = 'USD_BCV'
+      }
     }
   }
   if (!draft.amount) missing.push('monto')
@@ -447,10 +459,14 @@ export function parseVoiceCommand(rawText, data = {}) {
   // abono/cobro cuando el comando se refiere a una deuda existente.
   const collectWords = ['cobre', 'cobro', 'me pago', 'me pagaron']
   const ambiguousPayWords = ['me pagaron', 'me pago']
+  // "Aporté a la meta Laptop": si menciona meta/ahorro/apartado, es ahorro
+  // aunque no coincida el nombre exacto con un apartado existente.
+  const savingsIntentWords = ['meta', 'ahorro', 'apartado', 'apartar', 'ahorre']
 
   const isExchange = hasWord(text, exchangeWords)
   const isTransfer = hasWord(text, transferWords)
-  const isDeposit = hasWord(text, depositWords)
+  const isDeposit =
+    hasWord(text, depositWords) || hasWord(text, savingsIntentWords)
   const isWithdraw = hasWord(text, withdrawWords) && Boolean(matchedGoal)
   const isAmbiguousPay = hasWord(text, ambiguousPayWords)
   const debtReference =
@@ -464,8 +480,13 @@ export function parseVoiceCommand(rawText, data = {}) {
 
   if (isWithdraw) {
     draft.type = 'savings_withdrawal'
-  } else if ((isDeposit && matchedGoal) || (hasWord(text, ['meta']) && matchedGoal)) {
+  } else if ((isDeposit && matchedGoal) || (hasWord(text, savingsIntentWords) && matchedGoal)) {
     draft.type = 'savings_deposit'
+  } else if (isDeposit && !matchedDebt) {
+    // Hay intención de aportar a una meta, pero no se reconoció cuál.
+    draft.type = 'savings_deposit'
+    missing.push('apartado')
+    warnings.push('Parece un aporte a un apartado, pero no reconocí cuál. Elígelo abajo.')
   } else if (debtReference || (matchedDebt && hasDebtKeyword)) {
     const isCollection =
       matchedDebt.direction === 'receivable' ||

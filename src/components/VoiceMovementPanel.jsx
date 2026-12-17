@@ -13,6 +13,7 @@ import {
 import MovementForm from './MovementForm'
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition'
 import { parseVoiceCommand } from '../lib/ledger/voiceParser'
+import { MOVEMENT_TYPE_LABELS } from '../lib/ledger/constants'
 
 export default function VoiceMovementPanel({
   data,
@@ -311,8 +312,45 @@ export default function VoiceMovementPanel({
 
   if (!draft) return null
 
+  const typeLabel = MOVEMENT_TYPE_LABELS[draft.type] || draft.type
+  const entityLabel =
+    (debtModes && selectedDebt
+      ? selectedDebt.creditor || selectedDebt.description
+      : null) ||
+    (savingsModes && selectedGoal ? selectedGoal.name : null) ||
+    null
+  const typeIsUnsure =
+    parsed.warnings.some((w) => w.includes('No identifiqué')) ||
+    (debtModes && !selectedDebt) ||
+    (savingsModes && !selectedGoal)
+
   return (
     <div className="space-y-3">
+      <div
+        className={`flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-xs ${
+          typeIsUnsure
+            ? 'bg-warning-soft text-warning'
+            : 'bg-accent-soft text-accent'
+        }`}
+      >
+        <span className="font-semibold">
+          {typeIsUnsure ? 'Tipo por revisar' : 'Detectado'}
+        </span>
+        <span className="rounded-full bg-surface px-2 py-0.5 font-semibold text-ink">
+          {typeLabel}
+        </span>
+        {entityLabel && (
+          <span className="rounded-full bg-surface px-2 py-0.5 text-ink-muted">
+            {entityLabel}
+          </span>
+        )}
+        {typeIsUnsure && (
+          <span className="text-[11px]">
+            No estoy seguro del tipo; revísalo antes de guardar.
+          </span>
+        )}
+      </div>
+
       <div className="rounded-xl bg-surface-subtle/60 px-3 py-2 text-xs text-ink-muted">
         <p className="italic">“{parsed.transcript}”</p>
       </div>
@@ -439,7 +477,6 @@ export default function VoiceMovementPanel({
               bcv_rate_used: draft.bcv_rate_used,
               replenish: draft.replenish,
             }}
-            submitLabel="Confirmar movimiento"
             onCancel={backToInput}
             onSubmit={async (payload) => {
               const res = await actions.addMovement(payload)
