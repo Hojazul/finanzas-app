@@ -2,7 +2,7 @@
 
 Fecha: 2026-12-16
 Proyecto: Finanzas App (USDT, Bs. y $ BCV)
-Estado: fases 1–6 completadas (2026-12-17); pendiente solo la matriz manual en dispositivos.
+Estado: fases 1–7 completadas (2026-12-17); pendiente solo la matriz manual en dispositivos.
 Relación: complementa `docs/archive/PLAN_MEJORAS_FINANZAS.md` (ya completado), enfocándose solo en el registro por voz. Se implementa **después** de ese plan.
 
 ## Decisiones acordadas
@@ -353,6 +353,19 @@ Se ejecutan después de completar `docs/archive/PLAN_MEJORAS_FINANZAS.md`.
 - **Badge de voz**: añade la moneda dictada ("Gasto · 30 $ BCV").
 - **`missing` sin duplicados** (la palabra `deuda` aparece una sola vez).
 - **Tests**: cuenta por moneda, BCV desde bolívares, aporte con "abonar", deuda con prioridad, deuda inexistente y dos cuentas en Bs. 17 tests en verde.
+
+### Fase 7: Voz por defecto, versión, Tarjeta, fecha y respaldo
+
+> Completada el 2026-12-17.
+
+- **Voz precisa por defecto**: el panel abre en Deepgram; la preferencia se guarda en `localStorage` (`finanzas_voice_mode`) y la voz del navegador sigue disponible como respaldo.
+- **Versión en Configuración**: `vite.config.js` inyecta `__APP_VERSION__` (de `package.json`), `__APP_COMMIT__` (SHA de Vercel/GitHub o `git rev-parse`) y `__APP_BUILT_AT__`. Se muestra al final del modal: `Finanzas App · v1.2.0 · <hash>`.
+- **Método Tarjeta**: añadido a `DEFAULT_PAYMENT_METHODS` (`kind: card`, sin moneda fija, sin comisión) y al seed de Supabase. Migración idempotente en `docs/ADD_TARJETA_PAYMENT_METHOD.sql` para usuarios existentes.
+- **Fecha dicha en voz**: `dateFromText` entiende "12 de diciembre", "12 de diciembre de 2025", "12/12/2026", "ayer", "anteayer" y "hace N días". Sin año explícito, si la fecha cae en el futuro se usa el año anterior.
+- **Ejemplos eliminados** del panel de voz.
+- **"Guardado hace X"**: `useFinanceData` expone `lastSavedAt`; Configuración muestra el tiempo transcurrido tras cada guardado.
+- **Respaldo**: `src/lib/backup.js` + botones Descargar/Importar copia en Configuración. La importación valida el archivo y muestra cuántos movimientos y cuentas trae (la restauración automática queda pendiente).
+- **Tests**: fecha en voz, método Tarjeta y respaldo JSON. 20 tests en verde.
 
 ### Aporte con varios movimientos en una frase
 

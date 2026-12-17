@@ -297,22 +297,77 @@ function findMethod(text, methods) {
   return findByName(text, (methods || []).filter((m) => m.is_active !== false), ['name'])
 }
 
+const MONTHS = {
+  enero: 1,
+  febrero: 2,
+  marzo: 3,
+  abril: 4,
+  mayo: 5,
+  junio: 6,
+  julio: 7,
+  agosto: 8,
+  septiembre: 9,
+  setiembre: 9,
+  octubre: 10,
+  noviembre: 11,
+  diciembre: 12,
+}
+
+function isoDate(y, m, d) {
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+}
+
+/**
+ * Fecha dicha en voz. Si la fecha resultante queda en el futuro se usa el año
+ * anterior, porque un gasto/ingreso no se registra en el futuro.
+ */
 function dateFromText(text) {
   const today = todayISO()
   const base = new Date(today + 'T00:00:00')
   const shift = (days) => {
     const d = new Date(base)
     d.setDate(d.getDate() + days)
-    const y = d.getFullYear()
-    const m = String(d.getMonth() + 1).padStart(2, '0')
-    const day = String(d.getDate()).padStart(2, '0')
-    return `${y}-${m}-${day}`
+    return isoDate(d.getFullYear(), d.getMonth() + 1, d.getDate())
   }
+
   if (/\banteayer\b/.test(text) || /\bantes de ayer\b/.test(text)) return shift(-2)
   if (/\bayer\b/.test(text)) return shift(-1)
   if (/\bmanana\b/.test(text)) return shift(1)
   const hace = text.match(/\bhace\s+(\d+)\s+dias?\b/)
   if (hace) return shift(-Number(hace[1]))
+
+  // "12 de diciembre" / "12 de diciembre de 2025"
+  const mesNum = new RegExp(
+    `\\b(\\d{1,2})\\s+de\\s+(${Object.keys(MONTHS).join('|')})(?:\\s+(?:de|del)\\s+(\\d{4}))?`
+  ).exec(text)
+  if (mesNum) {
+    const day = Number(mesNum[1])
+    const month = MONTHS[mesNum[2]]
+    const yearExplicit = mesNum[3] ? Number(mesNum[3]) : null
+    if (day >= 1 && day <= 31 && month) {
+      if (yearExplicit) return isoDate(yearExplicit, month, day)
+      const year = base.getFullYear()
+      const candidate = isoDate(year, month, day)
+      return candidate > today ? isoDate(year - 1, month, day) : candidate
+    }
+  }
+
+  // "12/12/2026", "12-12-2026", "12/12"
+  const numeric = /\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b/.exec(text)
+  if (numeric) {
+    const day = Number(numeric[1])
+    const month = Number(numeric[2])
+    let year = numeric[3] ? Number(numeric[3]) : base.getFullYear()
+    if (year < 100) year += 2000
+    if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
+      if (!numeric[3]) {
+        const candidate = isoDate(year, month, day)
+        return candidate > today ? isoDate(year - 1, month, day) : candidate
+      }
+      return isoDate(year, month, day)
+    }
+  }
+
   return today
 }
 

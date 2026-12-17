@@ -138,6 +138,16 @@ export const DEFAULT_PAYMENT_METHODS = [
     sort_order: 40,
   },
   {
+    name: 'Tarjeta',
+    kind: 'card',
+    currency: null,
+    fee_type: 'none',
+    fee_value: 0,
+    min_fee: 0,
+    is_active: true,
+    sort_order: 45,
+  },
+  {
     name: 'Efectivo',
     kind: 'cash',
     currency: null,

@@ -35,6 +35,7 @@ export default function App() {
     data,
     loadingData,
     toasts,
+    lastSavedAt,
     addToast,
     dismissToast,
     actions,
@@ -256,6 +257,7 @@ export default function App() {
           }}
           data={data}
           actions={actions}
+          lastSavedAt={lastSavedAt}
         />
       )}
 

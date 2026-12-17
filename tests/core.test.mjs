@@ -15,6 +15,7 @@ const selectors = await import('../src/lib/ledger/selectors.js')
 const fees = await import('../src/lib/fees.js')
 const { parseVoiceCommand, normalizeSpeechText } = await import('../src/lib/ledger/voiceParser.js')
 const { buildKeyterms } = await import('../src/lib/ledger/voiceKeyterms.js')
+const { parseBackupFile, buildBackupFile } = await import('../src/lib/backup.js')
 const { LOCAL_KEY_V2 } = await import('../src/lib/ledger/constants.js')
 const privacy = await import('../src/lib/privacy.js')
 
@@ -542,6 +543,82 @@ test('voz: cuenta por moneda y verbos en infinitivo', () => {
   const ambiguo = parseVoiceCommand('Gasté 30 dólares al BCV en comida', multiple)
   assert.equal(ambiguo.draft.account_id, null)
   assert.ok(ambiguo.warnings.some((w) => w.includes('varias cuentas')))
+})
+
+test('voz: fecha dicha en voz', () => {
+  const s = fresh()
+  const state = eng.loadLocalData()
+  const iso = /^\d{4}-\d{2}-\d{2}$/
+
+  const hoy = new Date()
+  const isoHoy = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(
+    hoy.getDate()
+  ).padStart(2, '0')}`
+
+  // Sin fecha: hoy.
+  assert.equal(parseVoiceCommand('Gasté 30 bolívares en comida', state).draft.date, isoHoy)
+
+  // "12 de diciembre" (mes anterior a hoy debe ser del año actual).
+  const dic = parseVoiceCommand('Gasté 30 bolívares el 12 de diciembre', state).draft.date
+  assert.match(dic, iso)
+  assert.ok(dic.endsWith('-12-12'))
+
+  // Con año explícito.
+  const conAnio = parseVoiceCommand('Gasté 30 bolívares el 12 de diciembre de 2025', state)
+  assert.equal(conAnio.draft.date, '2025-12-12')
+
+  // Numérica con año.
+  const numerica = parseVoiceCommand('Gasté 30 bolívares el 12/12/2026', state)
+  assert.equal(numerica.draft.date, '2026-12-12')
+
+  // "ayer" y "hace 3 días".
+  const ayer = parseVoiceCommand('Gasté 30 bolívares ayer', state)
+  assert.match(ayer.draft.date, iso)
+  assert.notEqual(ayer.draft.date, isoHoy)
+
+  const hace = parseVoiceCommand('Gasté 30 bolívares hace 3 días', state)
+  assert.match(hace.draft.date, iso)
+  assert.notEqual(hace.draft.date, isoHoy)
+
+  // La fecha no debe romper el monto ni la moneda.
+  const completa = parseVoiceCommand('Gasté 30 dólares al BCV el 12 de diciembre', state)
+  assert.equal(completa.draft.amount, 30)
+  assert.equal(completa.draft.currency, 'USD_BCV')
+  assert.equal(s.payment_methods.length > 0, true)
+})
+
+test('métodos: Tarjeta disponible por defecto', () => {
+  const s = fresh()
+  const card = s.payment_methods.find((m) => m.kind === 'card')
+  assert.ok(card, 'debe existir el método Tarjeta')
+  assert.equal(card.name, 'Tarjeta')
+  assert.equal(card.currency, null)
+  assert.equal(card.fee_type, 'none')
+  // No se duplica al recargar el estado.
+  const again = eng.loadLocalData()
+  assert.equal(again.payment_methods.filter((m) => m.kind === 'card').length, 1)
+})
+
+test('respaldo: exportar e importar JSON', () => {
+  const s = fresh()
+  const payload = buildBackupFile(s, 'test@ejemplo.com')
+  assert.equal(payload.app, 'finanzas-app')
+  assert.equal(payload.account, 'test@ejemplo.com')
+  assert.ok(Array.isArray(payload.data.movements))
+
+  // Ida y vuelta.
+  const parsed = parseBackupFile(JSON.stringify(payload))
+  assert.equal(parsed.ok, true)
+  assert.equal(parsed.data.accounts.length, s.accounts.length)
+  assert.equal(parsed.count.accounts, s.accounts.length)
+
+  // Archivos inválidos.
+  assert.equal(parseBackupFile('no es json').ok, false)
+  assert.equal(parseBackupFile('{"app":"otra"}').ok, false)
+  assert.equal(
+    parseBackupFile(JSON.stringify({ app: 'finanzas-app', data: { accounts: [] } })).ok,
+    false
+  )
 })
 
 test('categorías: crear, editar y evitar duplicados', () => {

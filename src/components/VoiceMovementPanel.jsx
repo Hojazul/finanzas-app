@@ -35,7 +35,15 @@ export default function VoiceMovementPanel({
   const [offline, setOffline] = useState(
     () => typeof navigator !== 'undefined' && navigator.onLine === false
   )
-  const [useCloud, setUseCloud] = useState(false)
+  const [useCloud, setUseCloud] = useState(() => {
+    // Voz precisa por defecto; si el usuario eligió navegador, se respeta.
+    if (typeof window === 'undefined') return true
+    try {
+      return window.localStorage.getItem('finanzas_voice_mode') !== 'browser'
+    } catch {
+      return true
+    }
+  })
   const draftKeyRef = useRef(0)
   const textRef = useRef(null)
 
@@ -128,8 +136,17 @@ export default function VoiceMovementPanel({
     if (cloud.busy) return
     // Los dos micrófonos son excluyentes.
     if (speech.listening) speech.stop()
-    setUseCloud((v) => !v)
+    const next = !useCloud
+    setUseCloud(next)
     cloud.reset()
+    try {
+      window.localStorage.setItem(
+        'finanzas_voice_mode',
+        next ? 'cloud' : 'browser'
+      )
+    } catch {
+      // ignore
+    }
   }
 
   const handleCloudMic = async () => {
@@ -171,13 +188,6 @@ export default function VoiceMovementPanel({
     draft &&
     (!debtModes || selectedDebt) &&
     (!savingsModes || selectedGoal)
-
-  const examples = [
-    'Gasté 120 bolívares en comida con pago móvil',
-    'Recibí 50 USDT por freelance en Binance Pay',
-    'Cambié 100 USDT a bolívares a 52,30',
-    'Aporté 30 USDT a la meta Laptop',
-  ]
 
   if (step === 'input') {
     const canStart = speech.supported && speech.secureContext
@@ -385,23 +395,6 @@ export default function VoiceMovementPanel({
         >
           Interpretar comando
         </button>
-
-        <div className="rounded-xl border border-dashed border-border p-3">
-          <p className="text-[11px] font-semibold text-ink-muted">Ejemplos</p>
-          <ul className="mt-1 space-y-1 text-[11px] text-ink-subtle">
-            {examples.map((ex) => (
-              <li key={ex}>
-                <button
-                  type="button"
-                  onClick={() => setText(ex)}
-                  className="text-left hover:text-accent hover:underline"
-                >
-                  “{ex}”
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
       </div>
     )
   }

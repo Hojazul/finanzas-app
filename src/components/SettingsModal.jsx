@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   X,
   RefreshCw,
@@ -12,13 +12,37 @@ import {
   SlidersHorizontal,
   CreditCard,
   Tag,
+  Download,
+  Upload,
+  CheckCircle2,
 } from 'lucide-react'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { useLockBodyScroll } from '../lib/useLockBodyScroll'
 import { formatNumber, parseAmount } from '../lib/formatters'
+import {
+  buildBackupFile,
+  parseBackupFile,
+  downloadJSON,
+  backupFilename,
+} from '../lib/backup'
 import AmountInput from './AmountInput'
 import PaymentMethodsSettings from './PaymentMethodsSettings'
 import CategoriesSettings from './CategoriesSettings'
+
+function formatLastSaved(iso) {
+  const then = new Date(iso).getTime()
+  if (!Number.isFinite(then)) return 'recientemente'
+  const diff = Math.max(0, Date.now() - then)
+  const min = Math.floor(diff / 60000)
+  if (min < 1) return 'hace unos segundos'
+  if (min === 1) return 'hace 1 minuto'
+  if (min < 60) return `hace ${min} minutos`
+  const hours = Math.floor(min / 60)
+  if (hours === 1) return 'hace 1 hora'
+  if (hours < 24) return `hace ${hours} horas`
+  const days = Math.floor(hours / 24)
+  return days === 1 ? 'ayer' : `hace ${days} días`
+}
 
 export default function SettingsModal({
   onClose,
@@ -34,6 +58,7 @@ export default function SettingsModal({
   onSignOut,
   data,
   actions,
+  lastSavedAt,
 }) {
   const formatRateInput = (val) => {
     const n = Number(val)
@@ -42,6 +67,9 @@ export default function SettingsModal({
 
   const [draftRate, setDraftRate] = useState(() => formatRateInput(manualRate ?? rates.paralelo ?? 50))
   const [activeTab, setActiveTab] = useState('general')
+  const [importError, setImportError] = useState('')
+  const [importedCount, setImportedCount] = useState(null)
+  const fileInputRef = useRef(null)
   useLockBodyScroll(true)
 
   useEffect(() => {
@@ -61,6 +89,30 @@ export default function SettingsModal({
     const val = parseAmount(draftRate)
     if (Number.isFinite(val) && val > 0) {
       onManualRate(val)
+    }
+  }
+
+  const handleExport = () => {
+    const payload = buildBackupFile(data || {}, user?.email)
+    downloadJSON(backupFilename(), payload)
+  }
+
+  const handleImportFile = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setImportError('')
+    setImportedCount(null)
+    try {
+      const text = await file.text()
+      const result = parseBackupFile(text)
+      if (!result.ok) {
+        setImportError(result.error)
+        return
+      }
+      setImportedCount(result.count)
+    } catch {
+      setImportError('No se pudo leer el archivo.')
     }
   }
 
@@ -321,7 +373,64 @@ export default function SettingsModal({
                     <span>Guardado localmente en este dispositivo.</span>
                   </div>
                 )}
+
+                {lastSavedAt && (
+                  <p className="flex items-center gap-1.5 text-[11px] text-ink-subtle">
+                    <CheckCircle2 className="h-3 w-3 shrink-0 text-positive" />
+                    Guardado {formatLastSaved(lastSavedAt)}
+                  </p>
+                )}
               </section>
+
+              <hr className="border-border" />
+
+              {/* Respaldo */}
+              {hasData && (
+                <section className="space-y-3">
+                  <h3 className="text-sm font-semibold text-ink">Respaldo</h3>
+                  <p className="text-xs text-ink-subtle">
+                    Descarga una copia completa de tus datos en un archivo JSON.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleExport}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-surface-subtle py-2.5 text-xs font-semibold text-ink transition hover:border-border-strong"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Descargar copia
+                  </button>
+
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="application/json,.json"
+                    onChange={handleImportFile}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-surface py-2.5 text-xs font-medium text-ink-muted transition hover:border-border-strong hover:text-ink"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    Importar copia
+                  </button>
+
+                  {importError && (
+                    <p className="rounded-xl bg-negative-soft px-3 py-2 text-[11px] font-medium text-negative">
+                      {importError}
+                    </p>
+                  )}
+                  {importedCount && (
+                    <p className="rounded-xl bg-warning-soft px-3 py-2 text-[11px] text-warning">
+                      Copia válida: {importedCount.movements} movimientos y{' '}
+                      {importedCount.accounts} cuentas. La restauración automática
+                      no está disponible todavía; guarda el archivo en un lugar
+                      seguro.
+                    </p>
+                  )}
+                </section>
+              )}
             </div>
           )}
 
@@ -358,6 +467,16 @@ export default function SettingsModal({
               <CategoriesSettings data={data} actions={actions} />
             </div>
           )}
+
+          {/* Versión (siempre al final) */}
+          <div className="mt-6 border-t border-border pt-3 text-center">
+            <p className="text-[11px] text-ink-subtle tabular-nums">
+              Finanzas App · v{__APP_VERSION__} · {__APP_COMMIT__}
+            </p>
+            <p className="mt-0.5 text-[10px] text-ink-subtle/70">
+              Compilado {new Date(__APP_BUILT_AT__).toLocaleDateString('es-VE')}
+            </p>
+          </div>
         </div>
       </div>
     </div>

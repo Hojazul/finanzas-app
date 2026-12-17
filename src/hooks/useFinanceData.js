@@ -24,6 +24,7 @@ export function useFinanceData() {
   const [data, setData] = useState(() => loadLocalData())
   const [loadingData, setLoadingData] = useState(isSupabaseConfigured)
   const [toasts, setToasts] = useState([])
+  const [lastSavedAt, setLastSavedAt] = useState(null)
   const userRef = useRef(null)
 
   useEffect(() => {
@@ -91,6 +92,7 @@ export function useFinanceData() {
       const result = await fn()
       if (successMessage) addToast(successMessage)
       await reloadData(userRef.current)
+      setLastSavedAt(new Date().toISOString())
       return { ok: true, data: result }
     } catch (err) {
       const message = err?.message || 'Ocurrió un error inesperado'
@@ -157,6 +159,7 @@ export function useFinanceData() {
     data,
     loadingData,
     toasts,
+    lastSavedAt,
     addToast,
     dismissToast,
     reloadData,

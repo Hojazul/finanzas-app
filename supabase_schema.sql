@@ -260,6 +260,7 @@ begin
       (p_user, 'Billetera Binance', 'binance_wallet', 'USDT', 'fixed', 0.06, 0, 20),
       (p_user, 'Pago Móvil', 'pago_movil', 'VES', 'percent', 0.30, 14, 30),
       (p_user, 'Transferencia bancaria', 'bank_transfer', 'VES', 'none', 0, 0, 40),
+      (p_user, 'Tarjeta', 'card', null, 'none', 0, 0, 45),
       (p_user, 'Efectivo', 'cash', null, 'none', 0, 0, 50);
   end if;
 end;
