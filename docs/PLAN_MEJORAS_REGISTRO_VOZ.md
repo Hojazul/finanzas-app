@@ -319,6 +319,19 @@ Se ejecutan después de completar `docs/archive/PLAN_MEJORAS_FINANZAS.md`.
 - Auditar `voiceParser.js`, corregir el conflicto de `me pagaron`, agregar “entre cuentas” y alinear comisiones con el plan de finanzas; ampliar solo sinónimos y normalización faltantes.
 - Implementar `maxAlternatives = 3` y mostrar alternativas como sugerencias (sin selección automática).
 
+### Ajustes posteriores (2026-12-17)
+
+- **Tipo detectado visible**: el borrador muestra un badge con el tipo (`Ingreso`, `Gasto`, `Cambio`, `Aporte a ahorro`…) y la entidad reconocida (meta o deuda). Si el tipo es dudoso o falta la entidad, el badge sale en tono de advertencia.
+- **Aporte sin apartado reconocido**: se detecta como `savings_deposit` y pide elegir el apartado, en vez de caer en gasto sin avisar.
+- **Etiqueta del botón**: se quitó `Confirmar movimiento` fijo; ahora cada tipo usa su etiqueta (`Guardar ingreso`, `Confirmar aporte`, etc.).
+- **"Dólares" sin moneda**: se asume `$ BCV`; el aviso de ambigüedad solo queda si la frase menciona Binance/USDT.
+- **BCV hablado**: se reconocen `b c v`, `be ce ve`, `be ce uve` y `bese`.
+- **Nota del borrador**: ya no copia la transcripción completa; queda vacía (el texto dictado sigue visible arriba).
+
+### Aporte con varios movimientos en una frase
+
+Pendiente para el futuro. Requiere cortar la frase por conectores (`y`, `también`, `luego`), parsear cada trozo, mostrarlos en lista y confirmarlos. No forma parte de las fases 1–4.
+
 ### Fase 4: Pruebas y validación
 
 > Completada el 2026-12-17 en lo automatizable. `npm test` pasa 14/14 (incluye normalización pura de variantes del reconocedor, `me pagaron` con/sin deuda y comisiones por defecto del cambio/transferencia) y `npm run build` compila sin errores. La matriz manual se deja como checklist abajo; requiere ejecutarse en los dispositivos reales porque depende del micrófono y del servicio de voz de cada navegador.
