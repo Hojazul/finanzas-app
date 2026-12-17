@@ -15,6 +15,7 @@ const selectors = await import('../src/lib/ledger/selectors.js')
 const fees = await import('../src/lib/fees.js')
 const { parseVoiceCommand } = await import('../src/lib/ledger/voiceParser.js')
 const { LOCAL_KEY_V2 } = await import('../src/lib/ledger/constants.js')
+const privacy = await import('../src/lib/privacy.js')
 
 function fresh() {
   store.clear()
@@ -328,6 +329,185 @@ test('categorías: crear, editar y evitar duplicados', () => {
   assert.throws(() => eng.deleteCategory(system.id), /sistema/)
   eng.deleteCategory(created.id)
   assert.ok(!eng.loadLocalData().categories.some((c) => c.id === created.id))
+})
+
+test('recordatorios: vencidas, hoy y próximos 7 días', () => {
+  const today = '2026-12-17'
+  const debts = [
+    { id: 'vencida', total_amount: 100, due_date: '2026-12-15' },
+    { id: 'hoy', total_amount: 80, due_date: '2026-12-17' },
+    { id: 'proxima', total_amount: 60, due_date: '2026-12-20' },
+    { id: 'lejana', total_amount: 40, due_date: '2026-12-27' },
+    { id: 'pagada', total_amount: 50, due_date: '2026-12-18' },
+    {
+      id: 'archivada',
+      total_amount: 30,
+      due_date: '2026-12-18',
+      archived_at: '2026-01-01T00:00:00.000Z',
+    },
+    { id: 'sin-fecha', total_amount: 20, due_date: null },
+  ]
+  const movements = [
+    {
+      id: 'pago',
+      debt_id: 'pagada',
+      type: 'debt_payment',
+      status: 'posted',
+      debt_amount: 50,
+      date: '2026-12-16',
+      created_at: '2026-12-16T10:00:00.000Z',
+    },
+  ]
+  const states = selectors.getDebtStatesMap(debts, movements)
+  const upcoming = selectors.getUpcomingDebts(debts, states, today, 7)
+
+  assert.deepEqual(upcoming.map((d) => d.id), ['vencida', 'hoy', 'proxima'])
+  assert.deepEqual(upcoming.map((d) => d.daysLeft), [-2, 0, 3])
+  assert.equal(upcoming[0].remaining, 100)
+
+  // Con maxDays = 0 solo quedan vencidas y las de hoy
+  assert.deepEqual(
+    selectors.getUpcomingDebts(debts, states, today, 0).map((d) => d.id),
+    ['vencida', 'hoy']
+  )
+})
+
+test('cambio: cuentas y comisión por defecto', () => {
+  const accounts = [
+    { id: 'pm', name: 'Pago Móvil', currency: 'VES' },
+    { id: 'bdv', name: 'Banco de Venezuela', currency: 'VES' },
+    { id: 'wallet', name: 'Billetera', currency: 'USDT' },
+    { id: 'binance', name: 'Binance', currency: 'USDT' },
+  ]
+  assert.deepEqual(fees.getExchangeDefaultAccounts(accounts, 'USDT_VES'), {
+    originId: 'binance',
+    targetId: 'bdv',
+  })
+  assert.deepEqual(fees.getExchangeDefaultAccounts(accounts, 'VES_USDT'), {
+    originId: 'bdv',
+    targetId: 'binance',
+  })
+
+  // Sin nombres reconocibles cae a la primera cuenta de cada moneda
+  const renamed = [
+    { id: 'u1', name: 'Cuenta A', currency: 'USDT' },
+    { id: 'v1', name: 'Cuenta B', currency: 'VES' },
+  ]
+  assert.deepEqual(fees.getExchangeDefaultAccounts(renamed, 'USDT_VES'), {
+    originId: 'u1',
+    targetId: 'v1',
+  })
+
+  // Las archivadas no se usan como default
+  const withArchived = [
+    {
+      id: 'bin-old',
+      name: 'Binance viejo',
+      currency: 'USDT',
+      archived_at: '2026-01-01T00:00:00.000Z',
+    },
+    { id: 'u2', name: 'Otra USDT', currency: 'USDT' },
+    { id: 'v2', name: 'Otra Bs.', currency: 'VES' },
+  ]
+  assert.deepEqual(fees.getExchangeDefaultAccounts(withArchived, 'USDT_VES'), {
+    originId: 'u2',
+    targetId: 'v2',
+  })
+
+  assert.equal(fees.getExchangeDefaultFee('USDT'), 0.06)
+  assert.equal(fees.getExchangeDefaultFee('VES'), 0)
+})
+
+test('transferencia: sin método ni comisión entre cuentas', () => {
+  const s = fresh()
+  const origin = s.accounts.find((a) => a.currency === 'VES')
+  const target = eng.createAccount({ name: 'Banco destino', currency: 'VES' })
+
+  eng.createMovement({
+    type: 'adjustment_in',
+    amount: 100,
+    currency: 'VES',
+    account_id: origin.id,
+    fee_amount: 0,
+    note: 'fondo',
+  })
+
+  const res = eng.createMovement({
+    type: 'transfer',
+    amount: 40,
+    currency: 'VES',
+    account_id: origin.id,
+    target_account_id: target.id,
+    fee_amount: 0,
+  })
+
+  assert.equal(res.movement.method_id, null)
+  assert.equal(res.movement.fee_amount, 0)
+  assert.equal(res.legs.find((l) => l.account_id === origin.id).delta, -40)
+  assert.equal(res.legs.find((l) => l.account_id === target.id).delta, 40)
+})
+
+test('filtros de movimientos: categoría, sin categoría y combinaciones', () => {
+  const today = '2026-12-17'
+  const movements = [
+    { id: 'a', date: '2026-12-17', type: 'expense', status: 'posted', category_id: 'food', created_at: '2026-12-17T10:00:00.000Z' },
+    { id: 'b', date: '2026-12-16', type: 'expense', status: 'posted', category_id: null, created_at: '2026-12-16T10:00:00.000Z' },
+    { id: 'c', date: '2026-12-15', type: 'income', status: 'posted', category_id: 'food', created_at: '2026-12-15T10:00:00.000Z' },
+    { id: 'd', date: '2026-12-14', type: 'debt_payment', status: 'posted', category_id: null, created_at: '2026-12-14T10:00:00.000Z' },
+    { id: 'e', date: '2026-12-13', type: 'expense', status: 'voided', category_id: 'food', created_at: '2026-12-13T10:00:00.000Z' },
+    { id: 'f', date: '2026-11-30', type: 'expense', status: 'posted', category_id: 'food', created_at: '2026-11-30T10:00:00.000Z' },
+  ]
+  const ids = (list) => list.map((m) => m.id)
+
+  assert.deepEqual(ids(selectors.getVisibleMovements(movements, { category: 'food' }, today)), [
+    'a',
+    'c',
+    'f',
+  ])
+  assert.deepEqual(ids(selectors.getVisibleMovements(movements, { category: 'none' }, today)), [
+    'b',
+    'd',
+  ])
+  assert.deepEqual(
+    ids(selectors.getVisibleMovements(movements, { category: 'none', type: 'debt' }, today)),
+    ['d']
+  )
+  assert.deepEqual(
+    ids(selectors.getVisibleMovements(movements, { type: 'expense', period: 'week' }, today)),
+    ['a', 'b']
+  )
+  assert.deepEqual(ids(selectors.getVisibleMovements(movements, { period: 'month' }, today)), [
+    'a',
+    'b',
+    'c',
+    'd',
+  ])
+  assert.deepEqual(
+    ids(selectors.getVisibleMovements(movements, { period: 'month', includeVoided: true }, today)),
+    ['a', 'b', 'c', 'd', 'e']
+  )
+})
+
+test('privacidad: montos enmascarados por moneda', () => {
+  assert.equal(privacy.maskCurrency('USDT'), '•••• USDT')
+  assert.equal(privacy.maskCurrency('VES'), 'Bs. ••••')
+  assert.equal(privacy.maskCurrency('USD_BCV'), '$ •••• BCV')
+
+  assert.equal(privacy.formatMoney(1234.5, 'VES', { hidden: true }), 'Bs. ••••')
+  assert.equal(privacy.formatMoney(-50, 'USDT', { hidden: true, signed: true }), '-•••• USDT')
+  assert.equal(privacy.formatMoney(50, 'USD_BCV', { hidden: true, signed: true }), '+$ •••• BCV')
+
+  // Sin ocultar, formatea normal y nunca mete el mask
+  const visibleVes = privacy.formatMoney(10, 'VES')
+  assert.ok(visibleVes.startsWith('Bs.'))
+  assert.ok(!visibleVes.includes('••••'))
+  assert.ok(!privacy.formatMoney(10, 'USD_BCV').includes('••••'))
+  assert.ok(!privacy.formatMoney(10, 'USDT').includes('••••'))
+
+  privacy.writeHideAmounts(true)
+  assert.equal(privacy.readHideAmounts(), true)
+  privacy.writeHideAmounts(false)
+  assert.equal(privacy.readHideAmounts(), false)
 })
 
 test('migración local v1 conserva saldos', () => {

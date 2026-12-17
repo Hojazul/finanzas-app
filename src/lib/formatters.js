@@ -124,11 +124,11 @@ export function todayISO() {
   return `${y}-${m}-${day}`
 }
 
-export function daysUntil(dateStr) {
+export function daysUntil(dateStr, today = todayISO()) {
   if (!dateStr) return null
-  const today = new Date(todayISO() + 'T00:00:00')
+  const base = new Date(today + 'T00:00:00')
   const target = new Date(dateStr + 'T00:00:00')
-  return Math.round((target - today) / (1000 * 60 * 60 * 24))
+  return Math.round((target - base) / (1000 * 60 * 60 * 24))
 }
 
 const SHORT_MONTHS = [
