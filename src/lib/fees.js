@@ -52,3 +52,56 @@ export function describeMethodFee(method) {
 export function methodKindLabel(kind) {
   return PAYMENT_METHOD_KIND_LABELS[kind] || kind || 'Otro'
 }
+
+export const DEFAULT_EXCHANGE_FEE_USDT = 0.06
+
+/** Comisión por defecto de un cambio según la moneda de origen. */
+export function getExchangeDefaultFee(currency) {
+  return currency === 'USDT' ? DEFAULT_EXCHANGE_FEE_USDT : 0
+}
+
+/**
+ * Método por defecto para cambios desde Bs. (P2P):
+ * Transferencia bancaria si existe (sin comisión), luego el primer método compatible.
+ */
+export function getDefaultExchangeMethod(paymentMethods = [], currency = 'VES') {
+  const list = compatibleMethods(paymentMethods, currency)
+  if (list.length === 0) return null
+  const bankTransfer = list.find((m) => m.kind === 'bank_transfer')
+  if (bankTransfer) return bankTransfer
+  return list[0]
+}
+
+const normalizeText = (value) =>
+  String(value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+
+function pickAccountByCurrency(accounts, currency, keywords = []) {
+  const candidates = accounts.filter((a) => a.currency === currency)
+  if (candidates.length === 0) return null
+  if (keywords.length > 0) {
+    const preferred = candidates.find((a) => {
+      const name = normalizeText(a.name)
+      return keywords.some((keyword) => name.includes(keyword))
+    })
+    if (preferred) return preferred
+  }
+  return candidates[0]
+}
+
+/**
+ * Cuentas por defecto para un cambio:
+ * - USDT → Bs.: Binance (o primera USDT) → cuenta con "venezuela"/"bdv" (o primera VES).
+ * - Bs. → USDT: invierte el criterio anterior.
+ */
+export function getExchangeDefaultAccounts(accounts = [], direction = 'USDT_VES') {
+  const active = accounts.filter((a) => !a.archived_at)
+  const usdt = pickAccountByCurrency(active, 'USDT', ['binance'])
+  const ves = pickAccountByCurrency(active, 'VES', ['venezuela', 'bdv'])
+  if (direction === 'VES_USDT') {
+    return { originId: ves?.id || '', targetId: usdt?.id || '' }
+  }
+  return { originId: usdt?.id || '', targetId: ves?.id || '' }
+}

@@ -7,7 +7,7 @@ import { MOVEMENT_TYPE_LABELS } from '../lib/ledger/constants'
 const MOVEMENT_SUCCESS = {
   income: 'Ingreso guardado',
   expense: 'Gasto guardado',
-  transfer: 'Transferencia registrada',
+  transfer: 'Entre cuentas registrado',
   exchange: 'Cambio registrado',
   debt_borrow: 'Desembolso registrado',
   debt_loan: 'Préstamo registrado',

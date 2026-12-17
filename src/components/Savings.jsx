@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   PiggyBank,
   Plus,
@@ -12,16 +12,18 @@ import {
   CheckCircle2,
   Pencil,
   Archive,
+  MoreVertical,
 } from 'lucide-react'
 import MovementForm from './MovementForm'
 import AmountInput from './AmountInput'
+import Money from './Money'
 import {
-  formatCurrency,
   parseAmount,
   formatInputNumber,
   todayISO,
 } from '../lib/formatters'
 import { useLockBodyScroll } from '../lib/useLockBodyScroll'
+import { useSwipeActions } from '../hooks/useSwipeActions'
 import {
   CURRENCY_OPTIONS,
   MOVEMENT_TYPE_LABELS,
@@ -49,6 +51,9 @@ export default function Savings({
 
   const [showArchived, setShowArchived] = useState(false)
   const [expandedId, setExpandedId] = useState(null)
+  const [menuOpenId, setMenuOpenId] = useState(null)
+  const menuRef = useRef(null)
+  const swipe = useSwipeActions(132)
   const [moveGoalId, setMoveGoalId] = useState(null)
   const [moveType, setMoveType] = useState('deposit')
   const [closeGoalId, setCloseGoalId] = useState(null)
@@ -91,6 +96,24 @@ export default function Savings({
 
   useLockBodyScroll(showForm || Boolean(moveGoal) || Boolean(closeGoal) || Boolean(voidTarget))
 
+  useEffect(() => {
+    if (!menuOpenId) return
+    const onMouseDown = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) {
+        setMenuOpenId(null)
+      }
+    }
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setMenuOpenId(null)
+    }
+    document.addEventListener('mousedown', onMouseDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [menuOpenId])
+
   const openNewForm = () => {
     setName('')
     setKind('fund')
@@ -125,11 +148,24 @@ export default function Savings({
 
   const openMove = (goal, type) => {
     setEditingGoalId(null)
+    setMenuOpenId(null)
     setMoveType(type)
     setMoveGoalId(goal.id)
   }
 
+  const openEdit = (goal) => {
+    setEditingGoalId(editingGoalId === goal.id ? null : goal.id)
+    setEditGoalForm({
+      name: goal.name || '',
+      kind: goal.kind || 'fund',
+      target_amount: goal.target_amount != null ? formatInputNumber(goal.target_amount) : '',
+      currency: goal.currency || 'USDT',
+    })
+  }
+
   const openClose = (goal) => {
+    setMenuOpenId(null)
+    setEditingGoalId(null)
     setCloseGoalId(goal.id)
     setCloseAccountId(activeAccounts[0]?.id || '')
     setCloseError('')
@@ -151,8 +187,8 @@ export default function Savings({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-ink-muted">
             <input
               type="checkbox"
               checked={showArchived}
@@ -161,12 +197,13 @@ export default function Savings({
             />
             Mostrar archivados
           </label>
+          <span className="hidden h-4 w-px bg-border sm:block" aria-hidden="true" />
           <button
             type="button"
             onClick={openNewForm}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-accent-ink shadow-xs transition hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             Nuevo apartado
           </button>
         </div>
@@ -221,13 +258,69 @@ export default function Savings({
             return (
               <article
                 key={goal.id}
-                className={`min-w-0 overflow-hidden rounded-2xl border border-border bg-surface p-4 sm:p-5 ${
+                className={`relative min-w-0 ${
                   isArchived ? 'opacity-70' : ''
-                }`}
+                } ${menuOpenId === goal.id ? 'z-20' : ''}`}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
+                <div className="relative overflow-hidden rounded-2xl border border-border bg-surface sm:overflow-visible">
+                  {!isArchived && (
+                    <div
+                      className="absolute inset-y-0 left-0 flex w-[132px] sm:hidden"
+                      aria-hidden={!swipe.isOpen(goal.id) && !swipe.isDragging(goal.id)}
+                    >
+                      <button
+                        type="button"
+                        tabIndex={swipe.isOpen(goal.id) ? 0 : -1}
+                        onClick={() => {
+                          swipe.close()
+                          setMenuOpenId(null)
+                          openEdit(goal)
+                        }}
+                        className="flex flex-1 flex-col items-center justify-center gap-1 border-r border-border bg-surface-subtle px-1 text-[10px] font-semibold text-ink active:bg-surface"
+                      >
+                        <Pencil className="h-4 w-4 text-ink-subtle" />
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        tabIndex={swipe.isOpen(goal.id) ? 0 : -1}
+                        aria-label={
+                          current > 0.005
+                            ? 'Cerrar y devolver saldo'
+                            : 'Eliminar apartado'
+                        }
+                        onClick={() => {
+                          swipe.close()
+                          openClose(goal)
+                        }}
+                        className={`flex flex-1 flex-col items-center justify-center gap-1 px-1 text-[10px] font-semibold ${
+                          current > 0.005
+                            ? 'bg-warning-soft text-warning active:bg-warning-soft/70'
+                            : 'bg-negative-soft text-negative active:bg-negative/15'
+                        }`}
+                      >
+                        {current > 0.005 ? (
+                          <Archive className="h-4 w-4" />
+                        ) : (
+                          <Trash2 className="h-4 w-4" />
+                        )}
+                        {current > 0.005 ? 'Cerrar' : 'Eliminar'}
+                      </button>
+                    </div>
+                  )}
+
+                  <div
+                    {...swipe.getCardHandlers(goal.id)}
+                    onClick={(e) => swipe.handleCardClick(e, goal.id)}
+                    style={{ transform: `translateX(${swipe.getOffset(goal.id)}px)` }}
+                    className={`touch-pan-y bg-surface p-4 sm:p-5 ${
+                      swipe.isDragging(goal.id) ? '' : 'transition-transform duration-200 ease-out'
+                    }`}
+                  >
+                {/* Encabezado */}
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                  <div className="flex min-w-0 flex-1 items-start gap-3">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
                       <PiggyBank className="h-4 w-4" />
                     </div>
                     <div className="min-w-0 flex-1">
@@ -254,41 +347,54 @@ export default function Savings({
                           Meta completada
                         </p>
                       )}
-
-                      {replenish > 0.005 && (
-                        <div className="mt-2 flex max-w-full items-start gap-1.5 rounded-lg bg-warning-soft px-2.5 py-1 text-xs font-medium tabular-nums text-warning">
-                          <RotateCcw className="mt-0.5 h-3 w-3 shrink-0" />
-                          <span className="min-w-0 break-words">
-                            Por reponer: {formatCurrency(replenish, goal.currency)}
-                          </span>
-                        </div>
-                      )}
                     </div>
                   </div>
 
-                  <div className="max-w-[45%] shrink-0 text-right">
-                    <p className="break-words text-lg font-bold leading-tight tabular-nums text-ink sm:text-xl">
-                      {formatCurrency(current, goal.currency)}
+                  <div className="min-w-0 shrink-0 sm:text-right">
+                    <p className="text-[11px] font-medium text-ink-subtle">Saldo actual</p>
+                    <p className="break-words text-2xl font-bold leading-tight tracking-tight tabular-nums text-ink">
+                      <Money amount={current} currency={goal.currency} />
                     </p>
                     {goal.kind === 'goal' && target > 0 && (
                       <p className="mt-0.5 break-words text-[11px] tabular-nums text-ink-subtle">
-                        de {formatCurrency(target, goal.currency)} ({pct.toFixed(0)}%)
+                        de <Money amount={target} currency={goal.currency} /> · {pct.toFixed(0)}%
                       </p>
                     )}
                   </div>
                 </div>
 
-                {goal.kind === 'goal' && target > 0 && (
-                  <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle">
-                    <div
-                      className={`h-full rounded-full transition-all ${
-                        goalCompleted ? 'bg-positive' : 'bg-accent'
-                      }`}
-                      style={{ width: `${pct}%` }}
-                    />
+                {/* Estado */}
+                {((goal.kind === 'goal' && target > 0) || replenish > 0.005) && (
+                  <div className="mt-4 space-y-2">
+                    {goal.kind === 'goal' && target > 0 && (
+                      <div>
+                        <div className="mb-1 flex items-center justify-between text-[11px] font-medium tabular-nums text-ink-muted">
+                          <span>Progreso</span>
+                          <span>{pct.toFixed(0)}%</span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-surface-subtle">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              goalCompleted ? 'bg-positive' : 'bg-accent'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {replenish > 0.005 && (
+                      <div className="flex w-full items-start gap-1.5 rounded-xl bg-warning-soft px-3 py-2 text-xs font-medium tabular-nums text-warning">
+                        <RotateCcw className="mt-0.5 h-3 w-3 shrink-0" />
+                        <span className="min-w-0 break-words">
+                          Por reponer: <Money amount={replenish} currency={goal.currency} />
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
 
+                {/* Acciones */}
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
                   <div className="flex flex-wrap items-center gap-2">
                     {!isArchived && (
@@ -296,7 +402,7 @@ export default function Savings({
                         <button
                           type="button"
                           onClick={() => openMove(goal, 'deposit')}
-                          className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover"
+                          className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         >
                           <Plus className="h-3.5 w-3.5" /> Aportar
                         </button>
@@ -326,41 +432,65 @@ export default function Savings({
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-1">
-                    {!isArchived && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingGoalId(editingGoalId === goal.id ? null : goal.id)
-                            setEditGoalForm({
-                              name: goal.name || '',
-                              kind: goal.kind || 'fund',
-                              target_amount:
-                                goal.target_amount != null
-                                  ? formatInputNumber(goal.target_amount)
-                                  : '',
-                              currency: goal.currency || 'USDT',
-                            })
-                          }}
-                          className="rounded-lg p-1.5 text-ink-subtle transition hover:bg-surface-subtle hover:text-ink"
-                          aria-label="Editar apartado"
-                          title="Editar apartado"
+                  {!isArchived && (
+                    <div
+                      ref={menuOpenId === goal.id ? menuRef : null}
+                      className="relative hidden sm:block"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMenuOpenId(menuOpenId === goal.id ? null : goal.id)
+                        }
+                        aria-haspopup="menu"
+                        aria-expanded={menuOpenId === goal.id}
+                        aria-label={`Más opciones de ${goal.name}`}
+                        title="Más opciones"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-ink-muted transition hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        <MoreVertical className="h-4 w-4" />
+                      </button>
+
+                      {menuOpenId === goal.id && (
+                        <div
+                          role="menu"
+                          aria-label={`Acciones de ${goal.name}`}
+                          className="absolute right-0 top-full z-30 mt-1.5 w-48 overflow-hidden rounded-xl border border-border bg-surface p-1 shadow-xl"
                         >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openClose(goal)}
-                          className="rounded-lg p-1.5 text-ink-subtle transition hover:bg-negative-soft hover:text-negative"
-                          aria-label="Cerrar o eliminar apartado"
-                          title={current > 0 ? 'Cerrar y devolver saldo' : 'Eliminar apartado'}
-                        >
-                          {current > 0.005 ? <Archive className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
-                        </button>
-                      </>
-                    )}
-                  </div>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpenId(null)
+                              openEdit(goal)
+                            }}
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-ink transition hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                          >
+                            <Pencil className="h-3.5 w-3.5 text-ink-subtle" />
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => openClose(goal)}
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-negative transition hover:bg-negative-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                          >
+                            {current > 0.005 ? (
+                              <>
+                                <Archive className="h-3.5 w-3.5" />
+                                Cerrar y devolver saldo
+                              </>
+                            ) : (
+                              <>
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Eliminar apartado
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {editingGoalId === goal.id && (
@@ -393,50 +523,84 @@ export default function Savings({
                     }}
                     className="mt-3 grid grid-cols-1 gap-2 rounded-xl border border-border bg-surface-subtle/60 p-3 sm:grid-cols-2"
                   >
-                    <input
-                      type="text"
-                      required
-                      value={editGoalForm.name}
-                      onChange={(e) =>
-                        setEditGoalForm({ ...editGoalForm, name: e.target.value })
-                      }
-                      placeholder="Nombre"
-                      className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
-                    />
-                    <select
-                      value={editGoalForm.kind}
-                      onChange={(e) =>
-                        setEditGoalForm({ ...editGoalForm, kind: e.target.value })
-                      }
-                      className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
-                    >
-                      <option value="fund">Fondo general</option>
-                      <option value="goal">Meta con objetivo</option>
-                    </select>
-                    {editGoalForm.kind === 'goal' && (
-                      <AmountInput
-                        value={editGoalForm.target_amount}
+                    <div>
+                      <label
+                        htmlFor={`edit-goal-name-${goal.id}`}
+                        className="mb-1 block text-[11px] font-medium text-ink-muted"
+                      >
+                        Nombre
+                      </label>
+                      <input
+                        id={`edit-goal-name-${goal.id}`}
+                        type="text"
+                        required
+                        value={editGoalForm.name}
                         onChange={(e) =>
-                          setEditGoalForm({ ...editGoalForm, target_amount: e.target.value })
+                          setEditGoalForm({ ...editGoalForm, name: e.target.value })
                         }
-                        placeholder="Monto objetivo"
-                        className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink outline-none focus:border-accent"
+                        className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
                       />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor={`edit-goal-kind-${goal.id}`}
+                        className="mb-1 block text-[11px] font-medium text-ink-muted"
+                      >
+                        Tipo
+                      </label>
+                      <select
+                        id={`edit-goal-kind-${goal.id}`}
+                        value={editGoalForm.kind}
+                        onChange={(e) =>
+                          setEditGoalForm({ ...editGoalForm, kind: e.target.value })
+                        }
+                        className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
+                      >
+                        <option value="fund">Fondo general</option>
+                        <option value="goal">Meta con objetivo</option>
+                      </select>
+                    </div>
+                    {editGoalForm.kind === 'goal' && (
+                      <div>
+                        <label
+                          htmlFor={`edit-goal-target-${goal.id}`}
+                          className="mb-1 block text-[11px] font-medium text-ink-muted"
+                        >
+                          Monto objetivo
+                        </label>
+                        <AmountInput
+                          id={`edit-goal-target-${goal.id}`}
+                          value={editGoalForm.target_amount}
+                          onChange={(e) =>
+                            setEditGoalForm({ ...editGoalForm, target_amount: e.target.value })
+                          }
+                          className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink outline-none focus:border-accent"
+                        />
+                      </div>
                     )}
-                    <select
-                      value={editGoalForm.currency}
-                      disabled={state.history.length > 0}
-                      onChange={(e) =>
-                        setEditGoalForm({ ...editGoalForm, currency: e.target.value })
-                      }
-                      className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent disabled:opacity-60"
-                    >
-                      {CURRENCY_OPTIONS.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.label}
-                        </option>
-                      ))}
-                    </select>
+                    <div>
+                      <label
+                        htmlFor={`edit-goal-currency-${goal.id}`}
+                        className="mb-1 block text-[11px] font-medium text-ink-muted"
+                      >
+                        Moneda
+                      </label>
+                      <select
+                        id={`edit-goal-currency-${goal.id}`}
+                        value={editGoalForm.currency}
+                        disabled={state.history.length > 0}
+                        onChange={(e) =>
+                          setEditGoalForm({ ...editGoalForm, currency: e.target.value })
+                        }
+                        className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent disabled:opacity-60"
+                      >
+                        {CURRENCY_OPTIONS.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                     <div className="flex gap-2 sm:col-span-2">
                       <button
                         type="submit"
@@ -514,12 +678,16 @@ export default function Savings({
                               {methodLabel && (
                                 <p className="mt-0.5 break-words text-[11px] text-ink-subtle">
                                   {methodLabel}
-                                  {Number(m.fee_amount) > 0
-                                    ? ` · comisión ${formatCurrency(
-                                        m.fee_amount,
-                                        m.fee_currency || m.currency
-                                      )}`
-                                    : ''}
+                                  {Number(m.fee_amount) > 0 ? (
+                                    <>
+                                      {' '}
+                                      · comisión{' '}
+                                      <Money
+                                        amount={m.fee_amount}
+                                        currency={m.fee_currency || m.currency}
+                                      />
+                                    </>
+                                  ) : null}
                                 </p>
                               )}
                               {Number(m.replenish_delta) !== 0 && (
@@ -529,14 +697,14 @@ export default function Savings({
                               )}
                             </div>
                             <div className="flex shrink-0 items-center gap-1.5">
-                              <span
+                              <Money
+                                amount={isDeposit ? Math.abs(Number(m.amount) || 0) : -Math.abs(Number(m.amount) || 0)}
+                                currency={goal.currency}
+                                signed
                                 className={`whitespace-nowrap font-semibold tabular-nums ${
                                   isDeposit ? 'text-positive' : 'text-warning'
                                 }`}
-                              >
-                                {isDeposit ? '+' : '-'}
-                                {formatCurrency(m.amount, goal.currency)}
-                              </span>
+                              />
                               {!voided && !isArchived && (
                                 <button
                                   type="button"
@@ -558,6 +726,8 @@ export default function Savings({
                     )}
                   </div>
                 )}
+                  </div>
+                </div>
               </article>
             )
           })}
@@ -594,7 +764,6 @@ export default function Savings({
                 <input
                   type="text"
                   required
-                  placeholder="Ej. Fondo Emergencia, Comida, Laptop"
                   value={name}
                   onChange={(e) => {
                     setName(e.target.value)
@@ -638,7 +807,6 @@ export default function Savings({
                   </label>
                   <AmountInput
                     required
-                    placeholder="0,00"
                     value={targetAmount}
                     onChange={(e) => {
                       setTargetAmount(e.target.value)
@@ -690,7 +858,11 @@ export default function Savings({
                   {moveType === 'deposit' ? 'Aportar a' : 'Retirar de'} {moveGoal.name}
                 </h3>
                 <p className="mt-0.5 text-xs text-ink-subtle">
-                  Saldo actual: {formatCurrency(goalStates.get(moveGoal.id)?.current || 0, moveGoal.currency)}
+                  Saldo actual:{' '}
+                  <Money
+                    amount={goalStates.get(moveGoal.id)?.current || 0}
+                    currency={moveGoal.currency}
+                  />
                 </p>
               </div>
               <button
@@ -733,9 +905,15 @@ export default function Savings({
               {closeCurrent > 0.005 ? 'Cerrar apartado y devolver saldo' : 'Cerrar apartado'}
             </h3>
             <p className="mt-2 text-xs text-ink-muted">
-              {closeCurrent > 0.005
-                ? `Se creará un retiro por ${formatCurrency(closeCurrent, closeGoal.currency)} hacia la cuenta elegida y el apartado quedará archivado.`
-                : 'Si el apartado no tiene movimientos se eliminará; si tiene historial se archivará.'}
+              {closeCurrent > 0.005 ? (
+                <>
+                  Se creará un retiro por{' '}
+                  <Money amount={closeCurrent} currency={closeGoal.currency} /> hacia la cuenta
+                  elegida y el apartado quedará archivado.
+                </>
+              ) : (
+                'Si el apartado no tiene movimientos se eliminará; si tiene historial se archivará.'
+              )}
             </p>
             {closeCurrent > 0.005 && (
               <div className="mt-3">
@@ -826,15 +1004,23 @@ export default function Savings({
             </p>
             <div className="mt-3 rounded-xl bg-surface-subtle/60 px-3 py-2 text-xs text-ink">
               <strong>{MOVEMENT_TYPE_LABELS[voidTarget.type] || voidTarget.type}</strong> ·{' '}
-              {formatCurrency(voidTarget.amount, voidTarget.currency)}
+              <Money amount={voidTarget.amount} currency={voidTarget.currency} />
             </div>
-            <input
-              type="text"
-              placeholder="Motivo (opcional)"
-              value={voidReason}
-              onChange={(e) => setVoidReason(e.target.value)}
-              className="mt-3 w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
-            />
+            <div className="mt-3">
+              <label
+                htmlFor="savings-void-reason"
+                className="mb-1 block text-[11px] font-medium text-ink-muted"
+              >
+                Motivo (opcional)
+              </label>
+              <input
+                id="savings-void-reason"
+                type="text"
+                value={voidReason}
+                onChange={(e) => setVoidReason(e.target.value)}
+                className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
+              />
+            </div>
             <div className="mt-4 flex gap-2">
               <button
                 type="button"

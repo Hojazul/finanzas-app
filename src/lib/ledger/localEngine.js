@@ -694,8 +694,10 @@ function applyCreateMovement(state, payload) {
   }
   const amount = checkAmount(payload.amount)
   if (!isCurrency(currency)) throw new Error('Moneda inválida')
-  const fee = round4(Math.max(0, num(payload.fee_amount)))
+  const rawFee = round4(Math.max(0, num(payload.fee_amount)))
   if (num(payload.fee_amount) < 0) throw new Error('La comisión no puede ser negativa')
+  // Los ingresos no generan comisión.
+  const fee = type === 'income' ? 0 : rawFee
 
   let rate = num(rate_used)
   if (!(rate > 0)) rate = 1

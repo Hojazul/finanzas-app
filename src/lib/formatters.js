@@ -131,6 +131,39 @@ export function daysUntil(dateStr) {
   return Math.round((target - today) / (1000 * 60 * 60 * 24))
 }
 
+const SHORT_MONTHS = [
+  'ene',
+  'feb',
+  'mar',
+  'abr',
+  'may',
+  'jun',
+  'jul',
+  'ago',
+  'sep',
+  'oct',
+  'nov',
+  'dic',
+]
+
+/** Devuelve un encabezado de fecha corto: Hoy, Ayer o "15 dic". */
+export function formatShortDate(dateStr, today = todayISO()) {
+  if (!dateStr) return ''
+  if (dateStr === today) return 'Hoy'
+
+  const todayParts = String(today).split('-').map(Number)
+  if (todayParts.length === 3 && todayParts.every(Number.isFinite)) {
+    const y = new Date(Date.UTC(todayParts[0], todayParts[1] - 1, todayParts[2]))
+    y.setUTCDate(y.getUTCDate() - 1)
+    const yesterday = `${y.getUTCFullYear()}-${String(y.getUTCMonth() + 1).padStart(2, '0')}-${String(y.getUTCDate()).padStart(2, '0')}`
+    if (dateStr === yesterday) return 'Ayer'
+  }
+
+  const [, month, day] = String(dateStr).split('-').map(Number)
+  if (!month || !day || !SHORT_MONTHS[month - 1]) return dateStr
+  return `${day} ${SHORT_MONTHS[month - 1]}`
+}
+
 export function exportToCSV(filename, rows) {
   if (!rows.length) return
   const headers = Object.keys(rows[0])

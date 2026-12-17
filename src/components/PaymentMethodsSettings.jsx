@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Plus, Pencil, Trash2, Loader2, X, Check } from 'lucide-react'
 import AmountInput from './AmountInput'
+import TagVisibilitySwitch from './TagVisibilitySwitch'
+import { usePreferences } from '../context/PreferencesContext'
 import {
   PAYMENT_METHOD_KINDS,
   PAYMENT_METHOD_KIND_LABELS,
@@ -52,6 +54,7 @@ function formToPayload(form) {
 }
 
 export default function PaymentMethodsSettings({ data, actions }) {
+  const { showMethodTag, setShowMethodTag } = usePreferences()
   const methods = [...(data.payment_methods || [])].sort(
     (a, b) => (a.sort_order || 0) - (b.sort_order || 0)
   )
@@ -122,7 +125,6 @@ export default function PaymentMethodsSettings({ data, actions }) {
             required
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
-            placeholder="Ej. Pago Móvil"
             className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
           />
         </div>
@@ -221,7 +223,7 @@ export default function PaymentMethodsSettings({ data, actions }) {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-start justify-between gap-2">
         <p className="text-[11px] text-ink-subtle">
           La comisión se calcula con el método elegido al registrar cada movimiento (puedes
           sobrescribirla en el formulario). En porcentual, 0,30 = 0,30 %.
@@ -233,12 +235,20 @@ export default function PaymentMethodsSettings({ data, actions }) {
             setDeleteId(null)
             setShowAdd((v) => !v)
           }}
-          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-accent px-2.5 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-accent px-2.5 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <Plus className="h-3.5 w-3.5" />
           Nuevo
         </button>
       </div>
+
+      <TagVisibilitySwitch
+        label="Mostrar método en las tarjetas"
+        description="Añade el chip del método usado a cada movimiento del historial."
+        checked={showMethodTag}
+        onChange={setShowMethodTag}
+        ariaLabel="Mostrar chip de método de pago en movimientos"
+      />
 
       {showAdd && (
         <form

@@ -1,8 +1,13 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useMemo } from 'react'
 import { LayoutDashboard, ArrowLeftRight, CreditCard, PiggyBank } from 'lucide-react'
 import { supabase } from './lib/supabase'
 import { fetchAutoRates } from './lib/exchangeRate'
-import { formatNumber } from './lib/formatters'
+import { formatNumber, todayISO } from './lib/formatters'
+import { readHideAmounts, writeHideAmounts } from './lib/privacy'
+import { getDebtStatesMap, getUpcomingDebts } from './lib/ledger/selectors'
+import { PrivacyProvider } from './context/PrivacyContext'
+import { PreferencesProvider } from './context/PreferencesContext'
+import { readBoolPreference, writeBoolPreference, PREF_KEYS } from './lib/preferences'
 import { useFinanceData } from './hooks/useFinanceData'
 import RateBar from './components/RateBar'
 import AuthModal from './components/AuthModal'
@@ -39,6 +44,34 @@ export default function App() {
   const [displayCurrency, setDisplayCurrency] = useState(
     () => localStorage.getItem('finanzas_display_currency') || 'USDT'
   )
+  const [hideAmounts, setHideAmounts] = useState(() => readHideAmounts())
+  const [showMethodTag, setShowMethodTagState] = useState(() =>
+    readBoolPreference(PREF_KEYS.showMethodTag, true)
+  )
+  const [showCategoryTag, setShowCategoryTagState] = useState(() =>
+    readBoolPreference(PREF_KEYS.showCategoryTag, true)
+  )
+
+  const setShowMethodTag = useCallback(
+    (value) => {
+      const next = Boolean(value)
+      setShowMethodTagState(next)
+      writeBoolPreference(PREF_KEYS.showMethodTag, next)
+    },
+    []
+  )
+  const setShowCategoryTag = useCallback(
+    (value) => {
+      const next = Boolean(value)
+      setShowCategoryTagState(next)
+      writeBoolPreference(PREF_KEYS.showCategoryTag, next)
+    },
+    []
+  )
+  const preferencesValue = useMemo(
+    () => ({ showMethodTag, showCategoryTag, setShowMethodTag, setShowCategoryTag }),
+    [showMethodTag, showCategoryTag, setShowMethodTag, setShowCategoryTag]
+  )
 
   const [rates, setRates] = useState({ paralelo: 50, bcv: 45 })
   const [manualRate, setManualRate] = useState(null)
@@ -56,6 +89,27 @@ export default function App() {
     localStorage.setItem('finanzas_display_currency', displayCurrency)
   }, [displayCurrency])
 
+  useEffect(() => {
+    writeHideAmounts(hideAmounts)
+  }, [hideAmounts])
+
+  useEffect(() => {
+    writeBoolPreference(PREF_KEYS.showMethodTag, showMethodTag)
+  }, [showMethodTag])
+
+  useEffect(() => {
+    writeBoolPreference(PREF_KEYS.showCategoryTag, showCategoryTag)
+  }, [showCategoryTag])
+
+  const debtStates = useMemo(
+    () => getDebtStatesMap(data.debts || [], data.movements || []),
+    [data.debts, data.movements]
+  )
+  const upcomingDebts = useMemo(
+    () => getUpcomingDebts(data.debts || [], debtStates, todayISO()),
+    [data.debts, debtStates]
+  )
+
   const refreshRates = useCallback(async () => {
     setLoadingRate(true)
     try {
@@ -71,6 +125,8 @@ export default function App() {
   }, [refreshRates])
 
   return (
+    <PrivacyProvider hideAmounts={hideAmounts}>
+    <PreferencesProvider value={preferencesValue}>
     <div className="min-h-screen bg-bg pb-24 text-ink sm:pb-12">
       <RateBar
         rate={activeRate}
@@ -78,6 +134,10 @@ export default function App() {
         onChangeDisplayCurrency={setDisplayCurrency}
         loadingData={loadingData}
         onOpenSettings={() => setShowSettings(true)}
+        reminders={upcomingDebts}
+        onNavigate={setTab}
+        hideAmounts={hideAmounts}
+        onToggleHideAmounts={() => setHideAmounts((prev) => !prev)}
       />
 
       {/* Navegación Desktop */}
@@ -203,5 +263,7 @@ export default function App() {
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
+    </PreferencesProvider>
+    </PrivacyProvider>
   )
 }

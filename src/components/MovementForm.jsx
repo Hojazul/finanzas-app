@@ -11,9 +11,11 @@ import {
 import {
   calcFee,
   compatibleMethods,
-  getDefaultMethod,
   isMethodCompatible,
   round4,
+  getDefaultExchangeMethod,
+  getExchangeDefaultAccounts,
+  getExchangeDefaultFee,
 } from '../lib/fees'
 import {
   CURRENCY_LABELS,
@@ -31,7 +33,7 @@ import {
 const SUBMIT_LABELS = {
   income: 'Guardar ingreso',
   expense: 'Guardar gasto',
-  transfer: 'Registrar transferencia',
+  transfer: 'Registrar entre cuentas',
   exchange: 'Registrar cambio',
   debt_payment: 'Confirmar abono',
   debt_collection: 'Confirmar cobro',
@@ -61,6 +63,24 @@ function formatRateInput(value) {
   const n = Number(value)
   if (!Number.isFinite(n) || n <= 0) return ''
   return formatInputNumber(Number(n.toFixed(4)))
+}
+
+/**
+ * Método por defecto según el tipo de movimiento.
+ * En cambios con origen USDT se prefiere Billetera Binance (su comisión es la
+ * que se descuenta del monto antes de convertir).
+ */
+function pickDefaultMethodId(methods, mode) {
+  if (mode === 'exchange') {
+    const wallet = methods.find((m) => m.kind === 'binance_wallet')
+    if (wallet) return wallet.id
+    // En el resto de cambios se prefiere un método sin comisión.
+    const free = methods.find(
+      (m) => m.fee_type === 'none' && (m.kind === 'bank_transfer' || m.kind === 'cash')
+    )
+    if (free) return free.id
+  }
+  return (methods.find((m) => m.kind === 'binance_pay') || methods[0])?.id || ''
 }
 
 export default function MovementForm({
@@ -100,6 +120,11 @@ export default function MovementForm({
         ''
       )
     }
+    if (mode === 'exchange') {
+      const defaults = getExchangeDefaultAccounts(activeAccounts, 'USDT_VES')
+      if (defaults.originId) return defaults.originId
+      return activeAccounts[0]?.id || ''
+    }
     return activeAccounts[0]?.id || ''
   }
 
@@ -113,9 +138,14 @@ export default function MovementForm({
     if (initial.target_account_id && activeAccounts.some((a) => a.id === initial.target_account_id)) {
       return initial.target_account_id
     }
-    if (mode === 'exchange' && origin) {
+    if (mode === 'exchange') {
+      const direction = origin?.currency === 'USDT' ? 'USDT_VES' : 'VES_USDT'
+      const defaults = getExchangeDefaultAccounts(activeAccounts, direction)
+      if (defaults.targetId && defaults.targetId !== originId) return defaults.targetId
       return (
-        activeAccounts.find((a) => a.id !== originId && a.currency !== origin.currency)?.id || ''
+        activeAccounts.find(
+          (a) => a.id !== originId && a.currency !== origin?.currency
+        )?.id || ''
       )
     }
     if (mode === 'transfer' && origin) {
@@ -142,28 +172,41 @@ export default function MovementForm({
   const account = activeAccounts.find((a) => a.id === accountId) || null
   const target = activeAccounts.find((a) => a.id === targetAccountId) || null
   const accountCurrency = account?.currency || 'USDT'
+  const exchangeUsesMethod = mode === 'exchange' && accountCurrency === 'VES'
+  const usesPaymentMethod =
+    mode !== 'income' && mode !== 'transfer' && mode !== 'exchange'
+      ? true
+      : exchangeUsesMethod
   const methodsForAccount = useMemo(
     () => compatibleMethods(paymentMethods, accountCurrency),
     [paymentMethods, accountCurrency]
   )
 
   const initialMethod = (() => {
+    if (!usesPaymentMethod) return ''
     if (initial.method_id) {
       const found = methodsForAccount.find((m) => m.id === initial.method_id)
       if (found) return found.id
     }
-    return getDefaultMethod(paymentMethods, accountCurrency)?.id || ''
+    if (mode === 'exchange') {
+      return getDefaultExchangeMethod(paymentMethods, accountCurrency)?.id || ''
+    }
+    return pickDefaultMethodId(methodsForAccount, mode)
   })()
 
   const [methodId, setMethodId] = useState(initialMethod)
   const [feeTouched, setFeeTouched] = useState(
     initial.fee_amount !== undefined && initial.fee_amount !== null && initial.fee_amount !== ''
   )
-  const [feeAmount, setFeeAmount] = useState(() =>
-    initial.fee_amount !== undefined && initial.fee_amount !== null && initial.fee_amount !== ''
-      ? amountToInput(initial.fee_amount)
-      : '0'
-  )
+  const [feeAmount, setFeeAmount] = useState(() => {
+    if (initial.fee_amount !== undefined && initial.fee_amount !== null && initial.fee_amount !== '') {
+      return amountToInput(initial.fee_amount)
+    }
+    if (mode === 'exchange') {
+      return amountToInput(round4(getExchangeDefaultFee(account?.currency || 'USDT')))
+    }
+    return '0'
+  })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [showNewCat, setShowNewCat] = useState(false)
@@ -208,12 +251,20 @@ export default function MovementForm({
 
   // Ajustar método cuando cambia la cuenta/moneda
   useEffect(() => {
+    if (!usesPaymentMethod) {
+      setMethodId('')
+      return
+    }
     const list = compatibleMethods(paymentMethods, accountCurrency)
     if (!list.some((m) => m.id === methodId)) {
-      setMethodId(list[0]?.id || '')
+      setMethodId(
+        mode === 'exchange'
+          ? getDefaultExchangeMethod(paymentMethods, accountCurrency)?.id || ''
+          : pickDefaultMethodId(list, mode)
+      )
       setFeeTouched(false)
     }
-  }, [accountCurrency, paymentMethods, methodId])
+  }, [accountCurrency, paymentMethods, methodId, mode, usesPaymentMethod])
 
   useEffect(() => {
     if (mode !== 'income' && mode !== 'expense') return
@@ -254,11 +305,33 @@ export default function MovementForm({
   }, [amountNum, mode, goal, account, effectiveRate, effectiveBcv])
 
   useEffect(() => {
+    // Los ingresos nunca generan comisión.
+    if (mode === 'income') {
+      setFeeAmount('0')
+      return
+    }
+    if (mode === 'transfer') {
+      if (!feeTouched) setFeeAmount('0')
+      return
+    }
+    if (mode === 'exchange') {
+      if (accountCurrency === 'USDT') {
+        if (!feeTouched) {
+          setFeeAmount(amountToInput(round4(getExchangeDefaultFee('USDT'))))
+        }
+        return
+      }
+      if (feeTouched) return
+      const method = paymentMethods.find((m) => m.id === methodId)
+      const calculated = calcFee(method, feeBase, accountCurrency)
+      setFeeAmount(amountToInput(round4(calculated)))
+      return
+    }
     if (feeTouched) return
     const method = paymentMethods.find((m) => m.id === methodId)
     const calculated = calcFee(method, feeBase, accountCurrency)
     setFeeAmount(amountToInput(round4(calculated)))
-  }, [feeTouched, methodId, feeBase, accountCurrency, paymentMethods])
+  }, [feeTouched, methodId, feeBase, accountCurrency, paymentMethods, mode])
 
   const balances = useMemo(
     () => getAccountBalanceMap(data.accounts || [], data.movements || [], data.movement_legs || []),
@@ -283,12 +356,24 @@ export default function MovementForm({
     setError('')
     const nextAcc = activeAccounts.find((a) => a.id === nextId)
     if (mode === 'exchange' && nextAcc) {
-      const candidate = activeAccounts.find(
-        (a) => a.id !== nextId && a.currency !== nextAcc.currency
-      )
-      if (!target || target.id === nextId || target.currency === nextAcc.currency) {
-        setTargetAccountId(candidate?.id || '')
+      const nextDirection = nextAcc.currency === 'USDT' ? 'USDT_VES' : 'VES_USDT'
+      const defaults = getExchangeDefaultAccounts(activeAccounts, nextDirection)
+      let nextTargetId = defaults.targetId
+      if (
+        !nextTargetId ||
+        nextTargetId === nextId ||
+        activeAccounts.find((a) => a.id === nextTargetId)?.currency === nextAcc.currency
+      ) {
+        nextTargetId =
+          activeAccounts.find((a) => a.id !== nextId && a.currency !== nextAcc.currency)?.id || ''
       }
+      setTargetAccountId(nextTargetId)
+      setFeeTouched(false)
+      setMethodId(
+        nextAcc.currency === 'VES'
+          ? getDefaultExchangeMethod(paymentMethods, 'VES')?.id || ''
+          : ''
+      )
     } else if (mode === 'transfer' && nextAcc) {
       const candidate = activeAccounts.find(
         (a) => a.id !== nextId && a.currency === nextAcc.currency
@@ -306,7 +391,7 @@ export default function MovementForm({
   }
 
   const buildDraft = () => {
-    const result = { error: '', warning: '', lines: [], payload: null }
+    const result = { error: '', warning: '', lines: [], rows: [], payload: null }
     if (!Number.isFinite(amountNum) || amountNum <= 0) {
       result.error = 'Ingresa un monto válido'
       return result
@@ -317,7 +402,7 @@ export default function MovementForm({
     }
 
     let feeVal = 0
-    if (String(feeAmount).trim() !== '') {
+    if (mode !== 'income' && String(feeAmount).trim() !== '') {
       const parsedFee = parseAmount(feeAmount)
       if (!Number.isFinite(parsedFee) || parsedFee < 0) {
         result.error = 'La comisión debe ser un número mayor o igual a cero'
@@ -341,7 +426,9 @@ export default function MovementForm({
       return result
     }
 
-    const method = paymentMethods.find((m) => m.id === methodId) || null
+    const method = usesPaymentMethod
+      ? paymentMethods.find((m) => m.id === methodId) || null
+      : null
     if (method && !isMethodCompatible(method, accountCurrency)) {
       result.error = `El método ${method.name} no corresponde a la moneda ${accountCurrency}`
       return result
@@ -352,7 +439,7 @@ export default function MovementForm({
 
     const basePayload = {
       account_id: account.id,
-      method_id: methodId || null,
+      method_id: usesPaymentMethod ? methodId || null : null,
       fee_amount: round4(feeVal),
       fee_currency: account.currency,
       rate_used: effectiveRate,
@@ -447,7 +534,7 @@ export default function MovementForm({
           return result
         }
         if (target.currency === account.currency) {
-          result.error = 'Para la misma moneda usa una transferencia'
+          result.error = 'Para la misma moneda usa "Entre cuentas"'
           return result
         }
         if (feeVal >= amountNum) {
@@ -460,11 +547,15 @@ export default function MovementForm({
         const received = round4(
           convertCurrency(amountNum - feeVal, account.currency, target.currency, effectiveRate, effectiveBcv)
         )
-        result.lines = [
-          `Sale de ${account.name}: ${fmt(amountNum, account.currency)}`,
-          `Entra a ${target.name}: ${fmt(received, target.currency)}`,
-          feeVal > 0 ? `Comisión: ${fmt(feeVal, account.currency)}` : null,
-        ].filter(Boolean)
+        result.rows = [
+          { label: 'Salen', value: fmt(amountNum, account.currency) },
+          { label: 'Comisión', value: fmt(feeVal, account.currency) },
+          {
+            label: 'Recibes',
+            value: fmt(received, target.currency),
+            emphasis: true,
+          },
+        ]
         result.payload = {
           ...basePayload,
           type: 'exchange',
@@ -786,25 +877,26 @@ export default function MovementForm({
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className={`grid gap-2.5 ${usesPaymentMethod ? 'grid-cols-2' : 'grid-cols-1'}`}>
         <div className="min-w-0">
           <div className="mb-1 flex items-center justify-between gap-2">
             <label className="text-xs font-medium text-ink-muted">
               Monto ({CURRENCY_LABELS[amountCurrency]})
             </label>
-            <button
-              type="button"
-              onClick={openCalculator}
-              title="Calcular desde otra moneda"
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline"
-            >
-              <Calculator className="h-3 w-3" />
-              Calcular
-            </button>
+            {mode !== 'exchange' && (
+              <button
+                type="button"
+                onClick={openCalculator}
+                title="Calcular desde otra moneda"
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline"
+              >
+                <Calculator className="h-3 w-3" />
+                Calcular
+              </button>
+            )}
           </div>
           <AmountInput
             required
-            placeholder="0,00"
             value={amount}
             onChange={(e) => {
               setAmount(e.target.value)
@@ -814,26 +906,34 @@ export default function MovementForm({
             autoFocus
           />
         </div>
-        <div className="min-w-0">
-          <label className="mb-1 block text-xs font-medium text-ink-muted">
-            Método de pago
-          </label>
-          <select
-            value={methodId}
-            onChange={(e) => handleMethodChange(e.target.value)}
-            className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
-          >
-            {methodsForAccount.length === 0 && <option value="">Sin métodos</option>}
-            {methodsForAccount.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        </div>
+        {usesPaymentMethod && (
+          <div className="min-w-0">
+            <label className="mb-1 block text-xs font-medium text-ink-muted">
+              Método de pago
+            </label>
+            <select
+              value={methodId}
+              onChange={(e) => handleMethodChange(e.target.value)}
+              className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
+            >
+              {methodsForAccount.length === 0 && <option value="">Sin métodos</option>}
+              {methodsForAccount.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
-      {calcOpen && (
+      {mode === 'income' && (
+        <p className="text-[11px] text-ink-subtle">
+          Los ingresos no generan comisión: el monto completo entra a la cuenta.
+        </p>
+      )}
+
+      {mode !== 'exchange' && calcOpen && (
         <div className="space-y-2.5 rounded-xl border border-border bg-surface-subtle/60 p-3">
           <div className="flex items-center justify-between gap-2">
             <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
@@ -856,7 +956,6 @@ export default function MovementForm({
               <AmountInput
                 value={calcAmount}
                 onChange={(e) => setCalcAmount(e.target.value)}
-                placeholder="Ej. 10"
                 autoFocus
                 className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
               />
@@ -972,22 +1071,25 @@ export default function MovementForm({
         </p>
       )}
 
-      <div className="grid grid-cols-2 gap-2.5">
-        <div className="min-w-0">
-          <label className="mb-1 block text-xs font-medium text-ink-muted">
-            Comisión ({CURRENCY_LABELS[accountCurrency]})
-          </label>
-          <AmountInput
-            placeholder="0,00"
-            value={feeAmount}
-            onChange={(e) => {
-              setFeeAmount(e.target.value)
-              setFeeTouched(true)
-              setError('')
-            }}
-            className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
-          />
-        </div>
+      <div className={`grid gap-2.5 ${mode === 'income' ? 'grid-cols-1' : 'grid-cols-2'}`}>
+        {mode !== 'income' && (
+          <div className="min-w-0">
+            <label className="mb-1 block text-xs font-medium text-ink-muted">
+              {mode === 'transfer'
+                ? 'Comisión (opcional)'
+                : `Comisión (${CURRENCY_LABELS[accountCurrency]})`}
+            </label>
+            <AmountInput
+              value={feeAmount}
+              onChange={(e) => {
+                setFeeAmount(e.target.value)
+                setFeeTouched(true)
+                setError('')
+              }}
+              className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
+            />
+          </div>
+        )}
         <div className="min-w-0">
           <label className="mb-1 block text-xs font-medium text-ink-muted">
             Fecha
@@ -1027,22 +1129,30 @@ export default function MovementForm({
             ))}
           </select>
           {showNewCat && onAddCategory && (
-            <div className="mt-1.5 flex gap-1.5 rounded-xl border border-border bg-surface-subtle p-2">
-              <input
-                type="text"
-                placeholder="Nombre de categoría"
-                value={newCatName}
-                onChange={(e) => setNewCatName(e.target.value)}
-                className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none"
-              />
-              <button
-                type="button"
-                disabled={creatingCat}
-                onClick={handleCreateCategory}
-                className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-50"
+            <div className="mt-1.5 rounded-xl border border-border bg-surface-subtle p-2">
+              <label
+                htmlFor="new-category-name"
+                className="mb-1 block text-[11px] font-medium text-ink-muted"
               >
-                {creatingCat ? '...' : 'Crear'}
-              </button>
+                Nombre de la categoría
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  id="new-category-name"
+                  type="text"
+                  value={newCatName}
+                  onChange={(e) => setNewCatName(e.target.value)}
+                  className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
+                />
+                <button
+                  type="button"
+                  disabled={creatingCat}
+                  onClick={handleCreateCategory}
+                  className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-50"
+                >
+                  {creatingCat ? '...' : 'Crear'}
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -1064,12 +1174,33 @@ export default function MovementForm({
         <label className="mb-1 block text-xs font-medium text-ink-muted">Nota (opcional)</label>
         <input
           type="text"
-          placeholder="Ej. Mercado, abono de quincena…"
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
+          className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
         />
       </div>
+
+      {draft.rows.length > 0 && (
+        <div className="space-y-1.5 rounded-xl bg-accent-soft px-3 py-2.5 text-xs text-ink">
+          {draft.rows.map((row, idx) => (
+            <div
+              key={idx}
+              className={`flex items-baseline justify-between gap-3 ${
+                row.emphasis ? 'border-t border-accent/20 pt-1.5' : ''
+              }`}
+            >
+              <span className="shrink-0 text-ink-muted">{row.label}</span>
+              <span
+                className={`text-right tabular-nums ${
+                  row.emphasis ? 'font-semibold text-ink' : 'font-medium text-ink'
+                }`}
+              >
+                {row.value}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {draft.lines.length > 0 && (
         <div className="space-y-1 rounded-xl bg-accent-soft px-3 py-2.5 text-xs text-ink">

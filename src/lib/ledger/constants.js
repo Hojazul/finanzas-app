@@ -44,7 +44,7 @@ export const MOVEMENT_TYPES = {
 export const MOVEMENT_TYPE_LABELS = {
   income: 'Ingreso',
   expense: 'Gasto',
-  transfer: 'Transferencia',
+  transfer: 'Entre cuentas',
   exchange: 'Cambio',
   debt_borrow: 'Desembolso de deuda',
   debt_loan: 'Préstamo otorgado',

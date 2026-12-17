@@ -552,6 +552,11 @@ begin
   if p_fee_amount is not null and p_fee_amount < 0 then raise exception 'La comisión no puede ser negativa'; end if;
   if p_fee_currency is not null and p_fee_currency not in ('USDT','VES','USD_BCV') then raise exception 'Moneda de comisión inválida'; end if;
 
+  -- Los ingresos (pagos recibidos, nómina, etc.) nunca generan comisión.
+  if p_type = 'income' then
+    v_fee := 0;
+  end if;
+
   v_date := coalesce(p_date, current_date);
   v_rate := case when p_rate_used is null or p_rate_used <= 0 then 1 else p_rate_used end;
   v_bcv := case when p_bcv_rate_used is null or p_bcv_rate_used <= 0 then v_rate else p_bcv_rate_used end;

@@ -1,5 +1,7 @@
-import { Settings, Loader2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Settings, Loader2, ChevronDown, Check, Eye, EyeOff } from 'lucide-react'
 import { formatNumber } from '../lib/formatters'
+import RemindersBell from './RemindersBell'
 
 const DISPLAY_OPTIONS = [
   { id: 'USDT', label: 'USDT' },
@@ -13,7 +15,101 @@ export default function RateBar({
   onChangeDisplayCurrency,
   loadingData,
   onOpenSettings,
+  reminders = [],
+  onNavigate,
+  hideAmounts = false,
+  onToggleHideAmounts,
 }) {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const containerRef = useRef(null)
+  const triggerRef = useRef(null)
+  const itemRefs = useRef([])
+  const focusOnOpenRef = useRef(false)
+
+  const activeOption =
+    DISPLAY_OPTIONS.find((opt) => opt.id === displayCurrency) || DISPLAY_OPTIONS[0]
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onMouseDown = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setMenuOpen(false)
+      }
+    }
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setMenuOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+    document.addEventListener('mousedown', onMouseDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [menuOpen])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    if (focusOnOpenRef.current) {
+      focusOnOpenRef.current = false
+      const activeIndex = DISPLAY_OPTIONS.findIndex((opt) => opt.id === displayCurrency)
+      const target = itemRefs.current[activeIndex >= 0 ? activeIndex : 0]
+      target?.focus()
+    }
+  }, [menuOpen, displayCurrency])
+
+  const closeAndFocusTrigger = () => {
+    setMenuOpen(false)
+    triggerRef.current?.focus()
+  }
+
+  const selectCurrency = (currency) => {
+    onChangeDisplayCurrency(currency)
+    closeAndFocusTrigger()
+  }
+
+  const handleTriggerKeyDown = (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (menuOpen) {
+        const activeIndex = DISPLAY_OPTIONS.findIndex((opt) => opt.id === displayCurrency)
+        const targetIndex =
+          e.key === 'ArrowUp'
+            ? (activeIndex <= 0 ? DISPLAY_OPTIONS.length - 1 : activeIndex - 1)
+            : activeIndex >= 0
+            ? activeIndex
+            : 0
+        itemRefs.current[targetIndex]?.focus()
+      } else {
+        focusOnOpenRef.current = true
+        setMenuOpen(true)
+      }
+    }
+  }
+
+  const handleItemKeyDown = (e, index) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      itemRefs.current[(index + 1) % DISPLAY_OPTIONS.length]?.focus()
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      itemRefs.current[
+        (index - 1 + DISPLAY_OPTIONS.length) % DISPLAY_OPTIONS.length
+      ]?.focus()
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      itemRefs.current[0]?.focus()
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      itemRefs.current[DISPLAY_OPTIONS.length - 1]?.focus()
+    } else if (e.key === 'Tab') {
+      setMenuOpen(false)
+    }
+  }
+
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-surface/90 backdrop-blur-md">
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
@@ -35,27 +131,65 @@ export default function RateBar({
           </div>
         </div>
 
-        {/* Selector de moneda de vista + Tasa discreta + Configuración */}
-        <div className="flex items-center gap-2 shrink-0">
-          <div
-            role="group"
-            aria-label="Moneda de visualización"
-            className="flex items-center rounded-lg bg-surface-subtle p-0.5 text-xs"
-          >
-            {DISPLAY_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => onChangeDisplayCurrency(opt.id)}
-                className={`rounded-md px-2.5 py-1 font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                  displayCurrency === opt.id
-                    ? 'bg-surface text-ink shadow-xs'
-                    : 'text-ink-muted hover:text-ink'
+        {/* Selector de moneda de vista + Tasa discreta + Recordatorios + Privacidad + Configuración */}
+        <div className="relative flex items-center gap-1.5 shrink-0 sm:gap-2">
+          <div ref={containerRef} className="relative">
+            <button
+              ref={triggerRef}
+              type="button"
+              onClick={() => setMenuOpen((prev) => !prev)}
+              onKeyDown={handleTriggerKeyDown}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              aria-label={`Moneda de visualización: ${activeOption.label}`}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium text-ink transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                menuOpen
+                  ? 'border-accent/50 bg-surface-subtle'
+                  : 'border-border bg-surface hover:border-border-strong hover:bg-surface-subtle/60'
+              }`}
+            >
+              <span>{activeOption.label}</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 text-ink-subtle transition-transform ${
+                  menuOpen ? 'rotate-180' : ''
                 }`}
+                aria-hidden="true"
+              />
+            </button>
+
+            {menuOpen && (
+              <div
+                role="menu"
+                aria-label="Seleccionar moneda de visualización"
+                className="absolute right-0 top-full z-40 mt-1.5 w-40 overflow-hidden rounded-xl border border-border bg-surface p-1 shadow-xl"
               >
-                {opt.label}
-              </button>
-            ))}
+                {DISPLAY_OPTIONS.map((opt, index) => {
+                  const active = displayCurrency === opt.id
+                  return (
+                    <button
+                      key={opt.id}
+                      ref={(el) => {
+                        itemRefs.current[index] = el
+                      }}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={active}
+                      tabIndex={-1}
+                      onClick={() => selectCurrency(opt.id)}
+                      onKeyDown={(e) => handleItemKeyDown(e, index)}
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                        active
+                          ? 'bg-accent-soft text-ink'
+                          : 'text-ink-muted hover:bg-surface-subtle hover:text-ink'
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                      {active && <Check className="h-3.5 w-3.5 text-accent" aria-hidden="true" />}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </div>
 
           <button
@@ -68,6 +202,23 @@ export default function RateBar({
             <span className="font-mono font-semibold tabular-nums text-ink">
               {formatNumber(rate)}
             </span>
+          </button>
+
+          <RemindersBell reminders={reminders} onNavigate={onNavigate} />
+
+          <button
+            type="button"
+            onClick={onToggleHideAmounts}
+            aria-pressed={hideAmounts}
+            aria-label={hideAmounts ? 'Mostrar montos' : 'Ocultar montos'}
+            title={hideAmounts ? 'Mostrar montos' : 'Ocultar montos'}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg border bg-surface transition hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+              hideAmounts
+                ? 'border-accent/50 bg-accent-soft text-accent'
+                : 'border-border text-ink-muted'
+            }`}
+          >
+            {hideAmounts ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
           </button>
 
           <button

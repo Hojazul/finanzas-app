@@ -33,6 +33,37 @@ test('fees: none, fixed, percent con mínimo', () => {
   assert.equal(fees.isMethodCompatible(pago, 'VES'), true)
 })
 
+test('ingresos: la comisión siempre es cero aunque se envíe', () => {
+  const s = fresh()
+  const ves = s.accounts.find((a) => a.currency === 'VES')
+  const usdt = s.accounts.find((a) => a.currency === 'USDT')
+  const m = Object.fromEntries(s.payment_methods.map((x) => [x.kind, x]))
+
+  const incomeVes = eng.createMovement({
+    type: 'income',
+    date: '2026-12-15',
+    amount: 100,
+    currency: 'VES',
+    account_id: ves.id,
+    method_id: m.pago_movil.id,
+    fee_amount: 14,
+  })
+  assert.equal(incomeVes.movement.fee_amount, 0)
+  assert.equal(incomeVes.legs[0].delta, 100)
+
+  const incomeUsdt = eng.createMovement({
+    type: 'income',
+    date: '2026-12-15',
+    amount: 100,
+    currency: 'USDT',
+    account_id: usdt.id,
+    method_id: m.binance_wallet.id,
+    fee_amount: 0.06,
+  })
+  assert.equal(incomeUsdt.movement.fee_amount, 0)
+  assert.equal(incomeUsdt.legs[0].delta, 100)
+})
+
 test('flujo completo local: ingresos, gastos con comisión, cambio, deuda y ahorro', () => {
   let s = fresh()
   const usdt = s.accounts.find((a) => a.currency === 'USDT')

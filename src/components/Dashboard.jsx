@@ -1,11 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Wallet,
   PiggyBank,
   CreditCard,
-  Bell,
   Plus,
-  AlertTriangle,
   ArrowRight,
   ArrowLeftRight,
   Loader2,
@@ -13,16 +11,14 @@ import {
   Trash2,
   SlidersHorizontal,
   X,
-  ChevronDown,
-  ChevronUp,
   Link2,
   HandCoins,
   RotateCcw,
+  MoreVertical,
 } from 'lucide-react'
 import {
   formatUSDT,
   formatVES,
-  formatCurrency,
   formatInputNumber,
   parseAmount,
   toUSDT,
@@ -30,8 +26,11 @@ import {
   convertCurrency,
   todayISO,
 } from '../lib/formatters'
+import { formatMoney, maskCurrency } from '../lib/privacy'
+import { usePrivacy } from '../context/PrivacyContext'
 import { useLockBodyScroll } from '../lib/useLockBodyScroll'
 import AmountInput from './AmountInput'
+import Money from './Money'
 import {
   CURRENCY_OPTIONS,
   CURRENCY_LABELS,
@@ -46,7 +45,6 @@ import {
   getLiquidityUSDT,
   getSavingsUSDT,
   getDebtsSummary,
-  getUpcomingDebts,
 } from '../lib/ledger/selectors'
 
 export default function Dashboard({
@@ -71,6 +69,8 @@ export default function Dashboard({
   const [savingAccId, setSavingAccId] = useState(null)
   const [confirmDeleteAccId, setConfirmDeleteAccId] = useState(null)
   const [deletingAccId, setDeletingAccId] = useState(null)
+  const [accountMenuId, setAccountMenuId] = useState(null)
+  const accountMenuRef = useRef(null)
 
   const [adjustAccId, setAdjustAccId] = useState(null)
   const [adjustForm, setAdjustForm] = useState({
@@ -81,8 +81,9 @@ export default function Dashboard({
   const [adjustBusy, setAdjustBusy] = useState(false)
   const [adjustError, setAdjustError] = useState('')
 
-  const [showReminders, setShowReminders] = useState(false)
   const [period, setPeriod] = useState('month')
+
+  const { hideAmounts } = usePrivacy()
 
   useLockBodyScroll(showManageAccounts)
 
@@ -107,10 +108,6 @@ export default function Dashboard({
     () => getPeriodSummary(movements, data.categories || [], period, todayISO()),
     [movements, data.categories, period]
   )
-  const upcomingDebts = useMemo(
-    () => getUpcomingDebts(data.debts || [], debtStates, todayISO()),
-    [data.debts, debtStates]
-  )
 
   const totalAccountsUSDT = useMemo(
     () => getLiquidityUSDT(accounts, balances, rate, bcvRate),
@@ -131,20 +128,41 @@ export default function Dashboard({
   useEffect(() => {
     if (!showManageAccounts) return
     const onKey = (e) => {
-      if (e.key === 'Escape' && !deletingAccId && !savingAccId && !adjustAccId) {
+      if (e.key !== 'Escape') return
+      if (accountMenuId) {
+        setAccountMenuId(null)
+        return
+      }
+      if (!deletingAccId && !savingAccId && !adjustAccId) {
         setShowManageAccounts(false)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [showManageAccounts, deletingAccId, savingAccId, adjustAccId])
+  }, [showManageAccounts, accountMenuId, deletingAccId, savingAccId, adjustAccId])
+
+  useEffect(() => {
+    if (!accountMenuId) return
+    const onMouseDown = (e) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target)) {
+        setAccountMenuId(null)
+      }
+    }
+    document.addEventListener('mousedown', onMouseDown)
+    return () => document.removeEventListener('mousedown', onMouseDown)
+  }, [accountMenuId])
 
   const formatPrimary = (usdtVal) => {
     const converted = convertCurrency(usdtVal, 'USDT', displayCurrency, rate, bcvRate)
-    return formatCurrency(converted, displayCurrency)
+    return formatMoney(converted, displayCurrency, { hidden: hideAmounts })
   }
 
   const formatSecondary = (usdtVal) => {
+    if (hideAmounts) {
+      if (displayCurrency === 'USDT') return `≈ ${maskCurrency('VES')}`
+      if (displayCurrency === 'VES') return `≈ ${maskCurrency('USDT')}`
+      return `≈ ${maskCurrency('VES')} · ${maskCurrency('USDT')}`
+    }
     const vesStr = formatVES(toVES(usdtVal, 'USDT', rate))
     if (displayCurrency === 'USDT') return `≈ ${vesStr}`
     if (displayCurrency === 'VES') return `≈ ${formatUSDT(usdtVal)}`
@@ -271,109 +289,6 @@ export default function Dashboard({
 
   return (
     <div className="space-y-5">
-      {/* Recordatorios */}
-      {upcomingDebts.length > 0 && (
-        <section className="rounded-xl border border-border bg-surface">
-          <button
-            type="button"
-            onClick={() => setShowReminders((prev) => !prev)}
-            aria-expanded={showReminders}
-            className="flex w-full items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-left transition hover:bg-surface-subtle/50"
-          >
-            <div className="flex min-w-0 items-center gap-2.5">
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
-                <Bell className="h-3.5 w-3.5" />
-              </span>
-              <p className="truncate text-xs font-medium text-ink">
-                <span>
-                  {upcomingDebts.length}{' '}
-                  {upcomingDebts.length === 1 ? 'recordatorio próximo' : 'recordatorios próximos'}
-                </span>
-                <span className="text-ink-subtle">
-                  {' '}
-                  · {upcomingDebts[0].creditor} (
-                  {upcomingDebts[0].daysLeft < 0
-                    ? `venció hace ${Math.abs(upcomingDebts[0].daysLeft)}d`
-                    : upcomingDebts[0].daysLeft === 0
-                    ? 'hoy'
-                    : `en ${upcomingDebts[0].daysLeft}d`}
-                  )
-                </span>
-              </p>
-            </div>
-            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-ink-muted">
-              {showReminders ? 'Ocultar' : 'Ver'}
-              {showReminders ? (
-                <ChevronUp className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5" />
-              )}
-            </span>
-          </button>
-
-          {showReminders && (
-            <div className="border-t border-border px-4 py-2">
-              <div className="divide-y divide-border">
-                {upcomingDebts.map((d) => {
-                  const remaining = d.remaining
-                  const isOverdue = d.daysLeft < 0
-                  const isToday = d.daysLeft === 0
-                  return (
-                    <button
-                      key={d.id}
-                      type="button"
-                      onClick={() => onNavigate('debts')}
-                      className="flex w-full items-center justify-between gap-3 py-2.5 text-left transition hover:opacity-80"
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <AlertTriangle
-                          className={`h-3.5 w-3.5 shrink-0 ${
-                            isOverdue ? 'text-negative' : 'text-warning'
-                          }`}
-                        />
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-medium text-ink">
-                            {d.direction === 'receivable' && (
-                              <span className="mr-1.5 rounded bg-positive-soft px-1.5 py-0.5 text-[10px] font-semibold text-positive">
-                                Cobro
-                              </span>
-                            )}
-                            {d.creditor} — {d.description}
-                          </p>
-                          <p className="text-[11px] text-ink-subtle">
-                            {isOverdue
-                              ? `Venció hace ${Math.abs(d.daysLeft)} día(s)`
-                              : isToday
-                              ? 'Vence hoy'
-                              : `Vence en ${d.daysLeft} día(s) (${d.due_date})`}
-                          </p>
-                        </div>
-                      </div>
-                      <span
-                        className={`shrink-0 text-xs font-semibold tabular-nums ${
-                          d.direction === 'receivable' ? 'text-positive' : 'text-negative'
-                        }`}
-                      >
-                        {formatCurrency(remaining, d.currency)}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-              <div className="border-t border-border pt-2 pb-1 text-right">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('debts')}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
-                >
-                  Ir a Deudas <ArrowRight className="h-3 w-3" />
-                </button>
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-
       {/* Saldo total + cuentas | compromisos */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <section className="flex flex-col justify-between rounded-2xl border border-border bg-surface p-5 sm:p-6 lg:col-span-7">
@@ -388,6 +303,7 @@ export default function Dashboard({
                   setEditingAccId(null)
                   setConfirmDeleteAccId(null)
                   setAdjustAccId(null)
+                  setAccountMenuId(null)
                   setShowNewAccount(false)
                   setShowManageAccounts(true)
                 }}
@@ -426,11 +342,15 @@ export default function Dashboard({
                       </div>
                       <div className="shrink-0 text-right">
                         <p className="text-sm font-semibold tabular-nums text-ink">
-                          {formatCurrency(balances.get(acc.id) || 0, acc.currency)}
+                          <Money amount={balances.get(acc.id) || 0} currency={acc.currency} />
                         </p>
                         {acc.currency !== 'USDT' && (
                           <p className="font-mono text-[11px] tabular-nums text-ink-subtle">
-                            ≈ {formatUSDT(toUSDT(balances.get(acc.id) || 0, acc.currency, rate, bcvRate))}
+                            ≈{' '}
+                            <Money
+                              amount={toUSDT(balances.get(acc.id) || 0, acc.currency, rate, bcvRate)}
+                              currency="USDT"
+                            />
                           </p>
                         )}
                       </div>
@@ -671,38 +591,67 @@ export default function Dashboard({
                 className="mb-4 space-y-2.5 rounded-xl border border-border bg-surface-subtle/60 p-3"
               >
                 <p className="text-xs font-semibold text-ink">Agregar nueva cuenta</p>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ej. Banco de Venezuela, Mercantil, Efectivo USD"
-                  value={accName}
-                  onChange={(e) => setAccName(e.target.value)}
-                  className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={accCurrency}
-                    onChange={(e) => setAccCurrency(e.target.value)}
-                    className="rounded-lg border border-border-strong bg-surface px-2 py-1.5 text-xs text-ink outline-none focus:border-accent"
+                <div>
+                  <label
+                    htmlFor="new-account-name"
+                    className="mb-1 block text-[11px] font-medium text-ink-muted"
                   >
-                    {CURRENCY_OPTIONS.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                  <AmountInput
-                    placeholder="Saldo inicial"
-                    value={accBalance}
-                    onChange={(e) => setAccBalance(e.target.value)}
-                    className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
+                    Nombre de la cuenta
+                  </label>
+                  <input
+                    id="new-account-name"
+                    type="text"
+                    required
+                    value={accName}
+                    onChange={(e) => setAccName(e.target.value)}
+                    className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
                   />
                 </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label
+                      htmlFor="new-account-currency"
+                      className="mb-1 block text-[11px] font-medium text-ink-muted"
+                    >
+                      Moneda
+                    </label>
+                    <select
+                      id="new-account-currency"
+                      value={accCurrency}
+                      onChange={(e) => setAccCurrency(e.target.value)}
+                      className="w-full rounded-lg border border-border-strong bg-surface px-2 py-1.5 text-xs text-ink outline-none focus:border-accent"
+                    >
+                      {CURRENCY_OPTIONS.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="new-account-balance"
+                      className="mb-1 block text-[11px] font-medium text-ink-muted"
+                    >
+                      Saldo inicial
+                    </label>
+                    <AmountInput
+                      id="new-account-balance"
+                      value={accBalance}
+                      onChange={(e) => setAccBalance(e.target.value)}
+                      className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink outline-none focus:border-accent"
+                    />
+                  </div>
+                </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-ink-muted">
+                  <label
+                    htmlFor="new-account-opening-date"
+                    className="mb-1 block text-[11px] font-medium text-ink-muted"
+                  >
                     Fecha del saldo inicial
                   </label>
                   <input
+                    id="new-account-opening-date"
                     type="date"
                     value={accOpeningDate}
                     onChange={(e) => setAccOpeningDate(e.target.value)}
@@ -739,7 +688,12 @@ export default function Dashboard({
                   const canEditOpening = movCount === 0
                   const archived = Boolean(acc.archived_at)
                   return (
-                    <div key={acc.id} className="py-3 first:pt-0 last:pb-0">
+                    <div
+                      key={acc.id}
+                      className={`relative py-3 first:pt-0 last:pb-0 ${
+                        accountMenuId === acc.id ? 'z-20' : ''
+                      }`}
+                    >
                       <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">
                           <p className="flex flex-wrap items-center gap-1.5 truncate text-sm font-medium text-ink">
@@ -751,71 +705,113 @@ export default function Dashboard({
                             )}
                           </p>
                           <p className="text-xs tabular-nums text-ink-subtle">
-                            {formatCurrency(balance, acc.currency)} · {movCount} mov.
+                            <Money amount={balance} currency={acc.currency} /> · {movCount} mov.
                           </p>
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={Boolean(deletingAccId)}
-                            onClick={() => {
-                              setConfirmDeleteAccId(null)
-                              setAdjustAccId(null)
-                              if (editingAccId === acc.id) {
-                                setEditingAccId(null)
-                              } else {
-                                setEditingAccId(acc.id)
-                                setEditAccForm({
-                                  name: acc.name || '',
-                                  balance: formatInputNumber(balance),
-                                  openingDate: acc.opening_date || todayISO(),
-                                })
-                              }
-                            }}
-                            aria-label={`Editar ${acc.name}`}
-                            className="rounded-lg border border-border bg-surface-subtle p-1.5 text-ink-muted transition hover:text-ink disabled:opacity-40"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={Boolean(deletingAccId)}
-                            onClick={() => startAdjust(acc)}
-                            aria-label={`Ajustar saldo de ${acc.name}`}
-                            title="Ajustar saldo (crea un movimiento de ajuste)"
-                            className="rounded-lg border border-border bg-surface-subtle p-1.5 text-ink-muted transition hover:text-ink disabled:opacity-40"
-                          >
-                            <Link2 className="h-3.5 w-3.5" />
-                          </button>
+                        <div
+                          ref={accountMenuId === acc.id ? accountMenuRef : null}
+                          className="relative shrink-0"
+                        >
                           <button
                             type="button"
                             disabled={Boolean(deletingAccId)}
                             onClick={() =>
-                              actions.updateAccount({
-                                account_id: acc.id,
-                                archived: !archived,
-                              })
+                              setAccountMenuId(
+                                accountMenuId === acc.id ? null : acc.id
+                              )
                             }
-                            aria-label={archived ? `Restaurar ${acc.name}` : `Archivar ${acc.name}`}
-                            title={archived ? 'Restaurar cuenta' : 'Archivar cuenta'}
-                            className="rounded-lg border border-border bg-surface-subtle p-1.5 text-ink-muted transition hover:text-ink disabled:opacity-40"
+                            aria-haspopup="menu"
+                            aria-expanded={accountMenuId === acc.id}
+                            aria-label={`Más opciones de ${acc.name}`}
+                            title="Más opciones"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-ink-muted transition hover:border-border-strong hover:text-ink disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
-                            {archived ? <RotateCcw className="h-3.5 w-3.5" /> : <Wallet className="h-3.5 w-3.5" />}
+                            <MoreVertical className="h-4 w-4" />
                           </button>
-                          <button
-                            type="button"
-                            disabled={Boolean(deletingAccId)}
-                            onClick={() => {
-                              setEditingAccId(null)
-                              setAdjustAccId(null)
-                              setConfirmDeleteAccId(confirmDeleteAccId === acc.id ? null : acc.id)
-                            }}
-                            aria-label={`Eliminar ${acc.name}`}
-                            className="rounded-lg border border-border bg-surface-subtle p-1.5 text-ink-muted transition hover:border-negative/40 hover:bg-negative-soft hover:text-negative disabled:opacity-40"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+
+                          {accountMenuId === acc.id && (
+                            <div
+                              role="menu"
+                              aria-label={`Acciones de ${acc.name}`}
+                              className="absolute right-0 top-full z-30 mt-1.5 w-48 rounded-xl border border-border bg-surface p-1 shadow-xl"
+                            >
+                              <button
+                                type="button"
+                                role="menuitem"
+                                disabled={Boolean(deletingAccId)}
+                                onClick={() => {
+                                  setAccountMenuId(null)
+                                  setConfirmDeleteAccId(null)
+                                  setAdjustAccId(null)
+                                  if (editingAccId === acc.id) {
+                                    setEditingAccId(null)
+                                  } else {
+                                    setEditingAccId(acc.id)
+                                    setEditAccForm({
+                                      name: acc.name || '',
+                                      balance: formatInputNumber(balance),
+                                      openingDate: acc.opening_date || todayISO(),
+                                    })
+                                  }
+                                }}
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-ink transition hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
+                              >
+                                <Pencil className="h-3.5 w-3.5 text-ink-subtle" />
+                                Editar
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                disabled={Boolean(deletingAccId)}
+                                onClick={() => {
+                                  setAccountMenuId(null)
+                                  startAdjust(acc)
+                                }}
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-ink transition hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
+                              >
+                                <Link2 className="h-3.5 w-3.5 text-ink-subtle" />
+                                Ajustar saldo
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                disabled={Boolean(deletingAccId)}
+                                onClick={() => {
+                                  setAccountMenuId(null)
+                                  actions.updateAccount({
+                                    account_id: acc.id,
+                                    archived: !archived,
+                                  })
+                                }}
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-ink transition hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
+                              >
+                                {archived ? (
+                                  <RotateCcw className="h-3.5 w-3.5 text-ink-subtle" />
+                                ) : (
+                                  <Wallet className="h-3.5 w-3.5 text-ink-subtle" />
+                                )}
+                                {archived ? 'Restaurar' : 'Archivar'}
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                disabled={Boolean(deletingAccId)}
+                                onClick={() => {
+                                  setAccountMenuId(null)
+                                  setEditingAccId(null)
+                                  setAdjustAccId(null)
+                                  setConfirmDeleteAccId(
+                                    confirmDeleteAccId === acc.id ? null : acc.id
+                                  )
+                                }}
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-negative transition hover:bg-negative-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Eliminar
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -845,30 +841,55 @@ export default function Dashboard({
                           className="mt-3 space-y-2 rounded-xl border border-border bg-surface-subtle/60 p-3"
                         >
                           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                            <input
-                              type="text"
-                              required
-                              placeholder="Nombre de la cuenta"
-                              value={editAccForm.name}
-                              onChange={(e) => setEditAccForm({ ...editAccForm, name: e.target.value })}
-                              className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
-                            />
-                            <AmountInput
-                              placeholder="Saldo inicial"
-                              disabled={!canEditOpening}
-                              value={editAccForm.balance}
-                              onChange={(e) => setEditAccForm({ ...editAccForm, balance: e.target.value })}
-                              className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent disabled:opacity-50"
-                            />
-                            {canEditOpening && (
+                            <div>
+                              <label
+                                htmlFor={`edit-account-name-${acc.id}`}
+                                className="mb-1 block text-[11px] font-medium text-ink-muted"
+                              >
+                                Nombre
+                              </label>
                               <input
-                                type="date"
-                                value={editAccForm.openingDate}
-                                onChange={(e) =>
-                                  setEditAccForm({ ...editAccForm, openingDate: e.target.value })
-                                }
-                                className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink outline-none focus:border-accent"
+                                id={`edit-account-name-${acc.id}`}
+                                type="text"
+                                required
+                                value={editAccForm.name}
+                                onChange={(e) => setEditAccForm({ ...editAccForm, name: e.target.value })}
+                                className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
                               />
+                            </div>
+                            <div>
+                              <label
+                                htmlFor={`edit-account-balance-${acc.id}`}
+                                className="mb-1 block text-[11px] font-medium text-ink-muted"
+                              >
+                                Saldo inicial
+                              </label>
+                              <AmountInput
+                                id={`edit-account-balance-${acc.id}`}
+                                disabled={!canEditOpening}
+                                value={editAccForm.balance}
+                                onChange={(e) => setEditAccForm({ ...editAccForm, balance: e.target.value })}
+                                className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink outline-none focus:border-accent disabled:opacity-50"
+                              />
+                            </div>
+                            {canEditOpening && (
+                              <div className="sm:col-span-2">
+                                <label
+                                  htmlFor={`edit-account-date-${acc.id}`}
+                                  className="mb-1 block text-[11px] font-medium text-ink-muted"
+                                >
+                                  Fecha del saldo inicial
+                                </label>
+                                <input
+                                  id={`edit-account-date-${acc.id}`}
+                                  type="date"
+                                  value={editAccForm.openingDate}
+                                  onChange={(e) =>
+                                    setEditAccForm({ ...editAccForm, openingDate: e.target.value })
+                                  }
+                                  className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink outline-none focus:border-accent"
+                                />
+                              </div>
                             )}
                           </div>
                           <p className="text-[11px] text-ink-subtle">
@@ -905,40 +926,65 @@ export default function Dashboard({
                             Ajustar saldo de {acc.name}
                           </p>
                           <p className="text-[11px] text-ink-subtle">
-                            Saldo actual derivado: {formatCurrency(balance, acc.currency)}. Se creará un
-                            movimiento de ajuste visible en el historial.
+                            Saldo actual derivado: <Money amount={balance} currency={acc.currency} />.
+                            Se creará un movimiento de ajuste visible en el historial.
                           </p>
                           <div className="grid grid-cols-2 gap-2">
-                            <select
-                              value={adjustForm.type}
-                              onChange={(e) =>
-                                setAdjustForm({ ...adjustForm, type: e.target.value })
-                              }
-                              className="rounded-lg border border-border-strong bg-surface px-2 py-1.5 text-xs text-ink outline-none focus:border-accent"
+                            <div>
+                              <label
+                                htmlFor={`adjust-type-${acc.id}`}
+                                className="mb-1 block text-[11px] font-medium text-ink-muted"
+                              >
+                                Tipo de ajuste
+                              </label>
+                              <select
+                                id={`adjust-type-${acc.id}`}
+                                value={adjustForm.type}
+                                onChange={(e) =>
+                                  setAdjustForm({ ...adjustForm, type: e.target.value })
+                                }
+                                className="w-full rounded-lg border border-border-strong bg-surface px-2 py-1.5 text-xs text-ink outline-none focus:border-accent"
+                              >
+                                <option value="adjustment_in">Aumentar saldo</option>
+                                <option value="adjustment_out">Disminuir saldo</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label
+                                htmlFor={`adjust-amount-${acc.id}`}
+                                className="mb-1 block text-[11px] font-medium text-ink-muted"
+                              >
+                                Monto
+                              </label>
+                              <AmountInput
+                                id={`adjust-amount-${acc.id}`}
+                                required
+                                value={adjustForm.amount}
+                                onChange={(e) =>
+                                  setAdjustForm({ ...adjustForm, amount: e.target.value })
+                                }
+                                className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink outline-none focus:border-accent"
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label
+                              htmlFor={`adjust-note-${acc.id}`}
+                              className="mb-1 block text-[11px] font-medium text-ink-muted"
                             >
-                              <option value="adjustment_in">Aumentar saldo</option>
-                              <option value="adjustment_out">Disminuir saldo</option>
-                            </select>
-                            <AmountInput
+                              Nota (obligatoria)
+                            </label>
+                            <input
+                              id={`adjust-note-${acc.id}`}
+                              type="text"
                               required
-                              placeholder="Monto"
-                              value={adjustForm.amount}
+                              value={adjustForm.note}
                               onChange={(e) =>
-                                setAdjustForm({ ...adjustForm, amount: e.target.value })
+                                setAdjustForm({ ...adjustForm, note: e.target.value })
                               }
-                              className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
+                              className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
                             />
                           </div>
-                          <input
-                            type="text"
-                            required
-                            placeholder="Nota obligatoria (ej. Conciliación banco)"
-                            value={adjustForm.note}
-                            onChange={(e) =>
-                              setAdjustForm({ ...adjustForm, note: e.target.value })
-                            }
-                            className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
-                          />
                           {adjustError && (
                             <p className="rounded-lg bg-negative-soft px-2.5 py-1.5 text-[11px] font-medium text-negative">
                               {adjustError}

@@ -1,9 +1,12 @@
 import { useState } from 'react'
 import { Plus, Pencil, Trash2, Loader2, X, Check, Lock } from 'lucide-react'
+import TagVisibilitySwitch from './TagVisibilitySwitch'
+import { usePreferences } from '../context/PreferencesContext'
 
 const emptyForm = { name: '', type: 'expense', color: '#b54708' }
 
 export default function CategoriesSettings({ data, actions }) {
+  const { showCategoryTag, setShowCategoryTag } = usePreferences()
   const categories = [...(data.categories || [])].sort((a, b) => {
     if (a.type !== b.type) return a.type === 'income' ? -1 : 1
     return String(a.name || '').localeCompare(String(b.name || ''), 'es')
@@ -73,7 +76,7 @@ export default function CategoriesSettings({ data, actions }) {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-start justify-between gap-2">
         <p className="text-[11px] text-ink-subtle">
           Organiza tus categorías de ingreso y gasto. La categoría de sistema
           &quot;Comisiones y cargos&quot; no se puede editar ni eliminar.
@@ -85,12 +88,20 @@ export default function CategoriesSettings({ data, actions }) {
             setDeleteId(null)
             setShowAdd((v) => !v)
           }}
-          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-accent px-2.5 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-accent px-2.5 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <Plus className="h-3.5 w-3.5" />
           Nueva
         </button>
       </div>
+
+      <TagVisibilitySwitch
+        label="Mostrar categoría en las tarjetas"
+        description="Añade el chip de categoría a cada movimiento del historial."
+        checked={showCategoryTag}
+        onChange={setShowCategoryTag}
+        ariaLabel="Mostrar chip de categoría en movimientos"
+      />
 
       {showAdd && (
         <form
@@ -108,7 +119,6 @@ export default function CategoriesSettings({ data, actions }) {
                 required
                 value={addForm.name}
                 onChange={(e) => setAddForm({ ...addForm, name: e.target.value })}
-                placeholder="Ej. Mascotas, Educación…"
                 className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
               />
             </div>

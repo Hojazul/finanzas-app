@@ -136,8 +136,7 @@ export default function VoiceMovementPanel({
             rows={2}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Ej. Gasté 120 bolívares en comida con pago móvil"
-            className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
+            className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
           />
           <p className="mt-1 text-[11px] text-ink-subtle">
             Transcripción en vivo: {speech.transcript || '—'}

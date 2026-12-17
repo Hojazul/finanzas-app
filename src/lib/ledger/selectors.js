@@ -240,7 +240,11 @@ export function getUpcomingDebts(debts = [], debtStates, today = todayISO(), max
     .sort((a, b) => a.daysLeft - b.daysLeft)
 }
 
-export function getVisibleMovements(movements = [], { period = 'all', type = 'all', includeVoided = false } = {}, today = todayISO()) {
+export function getVisibleMovements(
+  movements = [],
+  { period = 'all', type = 'all', category = 'all', includeVoided = false } = {},
+  today = todayISO()
+) {
   const inRange = getMovementDateRange(period, today)
   return movements
     .filter((m) => includeVoided || m.status !== 'voided')
@@ -251,6 +255,11 @@ export function getVisibleMovements(movements = [], { period = 'all', type = 'al
       if (type === 'savings') return ['savings_deposit', 'savings_withdrawal'].includes(m.type)
       if (type === 'adjustment') return ['adjustment_in', 'adjustment_out'].includes(m.type)
       return m.type === type
+    })
+    .filter((m) => {
+      if (category === 'all' || !category) return true
+      if (category === 'none') return !m.category_id
+      return m.category_id === category
     })
     .sort(compareMovementsDesc)
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Plus,
   CheckCircle2,
@@ -12,13 +12,13 @@ import {
   Loader2,
   Archive,
   RotateCcw,
+  MoreVertical,
 } from 'lucide-react'
 import MovementForm from './MovementForm'
 import AmountInput from './AmountInput'
+import Money from './Money'
 import {
   formatCurrency,
-  formatUSDT,
-  formatVES,
   toUSDT,
   toVES,
   convertCurrency,
@@ -28,6 +28,7 @@ import {
   daysUntil,
 } from '../lib/formatters'
 import { useLockBodyScroll } from '../lib/useLockBodyScroll'
+import { useSwipeActions } from '../hooks/useSwipeActions'
 import {
   CURRENCY_OPTIONS,
   MOVEMENT_TYPE_LABELS,
@@ -71,6 +72,9 @@ export default function Debts({
   const [submittingEdit, setSubmittingEdit] = useState(false)
   const [confirmDeleteId, setConfirmDeleteId] = useState(null)
   const [deletingId, setDeletingId] = useState(null)
+  const [menuOpenId, setMenuOpenId] = useState(null)
+  const menuRef = useRef(null)
+  const swipe = useSwipeActions(192)
 
   // Formulario de creación
   const [creditor, setCreditor] = useState('')
@@ -88,6 +92,24 @@ export default function Debts({
   const [formError, setFormError] = useState('')
 
   useLockBodyScroll(showForm || Boolean(payDebtId))
+
+  useEffect(() => {
+    if (!menuOpenId) return
+    const onMouseDown = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) {
+        setMenuOpenId(null)
+      }
+    }
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setMenuOpenId(null)
+    }
+    document.addEventListener('mousedown', onMouseDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [menuOpenId])
 
   const debts = data.debts || []
   const movements = data.movements || []
@@ -231,6 +253,20 @@ export default function Debts({
     setFormNote('')
     setFormError('')
     setShowForm(true)
+  }
+
+  const startEditDebt = (debt) => {
+    setMenuOpenId(null)
+    setPayDebtId(null)
+    setConfirmDeleteId(null)
+    setEditingDebtId(editingDebtId === debt.id ? null : debt.id)
+    setEditForm({
+      creditor: debt.creditor || '',
+      description: debt.description || '',
+      total_amount: formatInputNumber(debt.total_amount),
+      currency: debt.currency || 'USDT',
+      due_date: debt.due_date || '',
+    })
   }
 
   const handleCreateDebt = async (e) => {
@@ -394,7 +430,82 @@ export default function Debts({
             const debtIsReceivable = debt.direction === 'receivable'
 
             return (
-              <div key={debt.id} className={`min-w-0 p-4 transition sm:p-5 ${isArchived ? 'opacity-70' : ''}`}>
+              <div
+                key={debt.id}
+                className={`relative min-w-0 ${
+                  isArchived ? 'opacity-70' : ''
+                } ${menuOpenId === debt.id ? 'z-20' : ''}`}
+              >
+                <div className="relative overflow-hidden sm:overflow-visible">
+                  <div
+                    className="absolute inset-y-0 left-0 flex w-[192px] sm:hidden"
+                    aria-hidden={!swipe.isOpen(debt.id) && !swipe.isDragging(debt.id)}
+                  >
+                    {!isArchived && (
+                      <button
+                        type="button"
+                        tabIndex={swipe.isOpen(debt.id) ? 0 : -1}
+                        onClick={() => {
+                          swipe.close()
+                          startEditDebt(debt)
+                        }}
+                        className="flex flex-1 flex-col items-center justify-center gap-1 border-r border-border bg-surface-subtle px-1 text-[10px] font-semibold text-ink active:bg-surface"
+                      >
+                        <Pencil className="h-4 w-4 text-ink-subtle" />
+                        Editar
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      tabIndex={swipe.isOpen(debt.id) ? 0 : -1}
+                      onClick={() => {
+                        swipe.close()
+                        setMenuOpenId(null)
+                        actions.updateDebt({
+                          debt_id: debt.id,
+                          archived: !isArchived,
+                        })
+                      }}
+                      className="flex flex-1 flex-col items-center justify-center gap-1 border-r border-border bg-surface-subtle px-1 text-[10px] font-semibold text-ink active:bg-surface"
+                    >
+                      {isArchived ? (
+                        <RotateCcw className="h-4 w-4 text-ink-subtle" />
+                      ) : (
+                        <Archive className="h-4 w-4 text-ink-subtle" />
+                      )}
+                      {isArchived ? 'Restaurar' : 'Archivar'}
+                    </button>
+                    <button
+                      type="button"
+                      tabIndex={swipe.isOpen(debt.id) ? 0 : -1}
+                      disabled={deletingId === debt.id}
+                      onClick={() => {
+                        swipe.close()
+                        setMenuOpenId(null)
+                        setEditingDebtId(null)
+                        setConfirmDeleteId(
+                          confirmDeleteId === debt.id ? null : debt.id
+                        )
+                      }}
+                      className="flex flex-1 flex-col items-center justify-center gap-1 bg-negative-soft px-1 text-[10px] font-semibold text-negative active:bg-negative/15 disabled:opacity-50"
+                    >
+                      {deletingId === debt.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-4 w-4" />
+                      )}
+                      Eliminar
+                    </button>
+                  </div>
+
+                  <div
+                    {...swipe.getCardHandlers(debt.id)}
+                    onClick={(e) => swipe.handleCardClick(e, debt.id)}
+                    style={{ transform: `translateX(${swipe.getOffset(debt.id)}px)` }}
+                    className={`touch-pan-y bg-surface p-4 sm:p-5 ${
+                      swipe.isDragging(debt.id) ? '' : 'transition-transform duration-200 ease-out'
+                    }`}
+                  >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -442,25 +553,27 @@ export default function Debts({
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         {debtIsReceivable ? 'Cobrada' : 'Saldada'}
                       </span>
-                      <span className="whitespace-nowrap text-[11px] tabular-nums text-ink-subtle">
-                        {formatCurrency(total, debt.currency)}
-                      </span>
+                      <Money
+                        amount={total}
+                        currency={debt.currency}
+                        className="whitespace-nowrap text-[11px] tabular-nums text-ink-subtle"
+                      />
                     </div>
                   ) : (
                     <div className="max-w-[50%] shrink-0 text-right">
                       <p className="text-xs text-ink-subtle">Restante</p>
                       <p className="break-words text-lg font-bold tabular-nums text-ink">
-                        {formatCurrency(remaining, debt.currency)}
+                        <Money amount={remaining} currency={debt.currency} />
                       </p>
                       {debt.currency === 'VES' && remaining > 0 && (
                         <p className="break-words font-mono text-[11px] tabular-nums text-ink-subtle">
-                          ≈ {formatUSDT(toUSDT(remaining, 'VES', rate, bcvRate))}
+                          ≈ <Money amount={toUSDT(remaining, 'VES', rate, bcvRate)} currency="USDT" />
                         </p>
                       )}
                       {debt.currency === 'USD_BCV' && remaining > 0 && (
                         <p className="break-words font-mono text-[11px] tabular-nums text-ink-subtle">
-                          ≈ {formatVES(toVES(remaining, 'USD_BCV', rate, bcvRate))} ·{' '}
-                          {formatUSDT(toUSDT(remaining, 'USD_BCV', rate, bcvRate))}
+                          ≈ <Money amount={toVES(remaining, 'USD_BCV', rate, bcvRate)} currency="VES" /> ·{' '}
+                          <Money amount={toUSDT(remaining, 'USD_BCV', rate, bcvRate)} currency="USDT" />
                         </p>
                       )}
                     </div>
@@ -469,9 +582,11 @@ export default function Debts({
 
                 <div className="mt-3">
                   <div className="mb-1 flex flex-wrap justify-between gap-x-2 gap-y-0.5 text-xs tabular-nums text-ink-subtle">
-                    <span>Pagado: {formatCurrency(paid, debt.currency)}</span>
                     <span>
-                      Total: {formatCurrency(total, debt.currency)} ({pct.toFixed(0)}%)
+                      Pagado: <Money amount={paid} currency={debt.currency} />
+                    </span>
+                    <span>
+                      Total: <Money amount={total} currency={debt.currency} /> ({pct.toFixed(0)}%)
                     </span>
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle">
@@ -490,6 +605,7 @@ export default function Debts({
                       <button
                         type="button"
                         onClick={() => {
+                          setMenuOpenId(null)
                           setEditingDebtId(null)
                           setPayDebtId(debt.id)
                         }}
@@ -514,54 +630,81 @@ export default function Debts({
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-1">
-                    {!isArchived && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPayDebtId(null)
-                          setConfirmDeleteId(null)
-                          setEditingDebtId(editingDebtId === debt.id ? null : debt.id)
-                          setEditForm({
-                            creditor: debt.creditor || '',
-                            description: debt.description || '',
-                            total_amount: formatInputNumber(debt.total_amount),
-                            currency: debt.currency || 'USDT',
-                            due_date: debt.due_date || '',
-                          })
-                        }}
-                        className="rounded-lg p-1.5 text-ink-subtle transition hover:bg-surface-subtle hover:text-ink"
-                        aria-label="Editar deuda"
-                        title="Editar deuda"
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                    )}
+                  <div
+                    ref={menuOpenId === debt.id ? menuRef : null}
+                    className="relative hidden sm:block"
+                  >
                     <button
                       type="button"
-                      onClick={() => actions.updateDebt({ debt_id: debt.id, archived: !isArchived })}
-                      className="rounded-lg p-1.5 text-ink-subtle transition hover:bg-surface-subtle hover:text-ink"
-                      aria-label={isArchived ? 'Restaurar deuda' : 'Archivar deuda'}
-                      title={isArchived ? 'Restaurar' : 'Archivar'}
-                    >
-                      {isArchived ? <RotateCcw className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={deletingId === debt.id}
                       onClick={() =>
-                        setConfirmDeleteId(confirmDeleteId === debt.id ? null : debt.id)
+                        setMenuOpenId(menuOpenId === debt.id ? null : debt.id)
                       }
-                      className="rounded-lg p-1.5 text-ink-subtle transition hover:bg-negative-soft hover:text-negative disabled:opacity-50"
-                      aria-label="Eliminar deuda"
-                      title="Eliminar deuda"
+                      aria-haspopup="menu"
+                      aria-expanded={menuOpenId === debt.id}
+                      aria-label={`Más opciones de ${debt.creditor}`}
+                      title="Más opciones"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-ink-muted transition hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      {deletingId === debt.id ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Trash2 className="h-4 w-4" />
-                      )}
+                      <MoreVertical className="h-4 w-4" />
                     </button>
+
+                    {menuOpenId === debt.id && (
+                      <div
+                        role="menu"
+                        aria-label={`Acciones de ${debt.creditor}`}
+                        className="absolute right-0 top-full z-30 mt-1.5 w-48 overflow-hidden rounded-xl border border-border bg-surface p-1 shadow-xl"
+                      >
+                        {!isArchived && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => startEditDebt(debt)}
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-ink transition hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                          >
+                            <Pencil className="h-3.5 w-3.5 text-ink-subtle" />
+                            Editar
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenuOpenId(null)
+                            actions.updateDebt({
+                              debt_id: debt.id,
+                              archived: !isArchived,
+                            })
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-ink transition hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          {isArchived ? (
+                            <RotateCcw className="h-3.5 w-3.5 text-ink-subtle" />
+                          ) : (
+                            <Archive className="h-3.5 w-3.5 text-ink-subtle" />
+                          )}
+                          {isArchived ? 'Restaurar' : 'Archivar'}
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={deletingId === debt.id}
+                          onClick={() => {
+                            setMenuOpenId(null)
+                            setConfirmDeleteId(
+                              confirmDeleteId === debt.id ? null : debt.id
+                            )
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-negative transition hover:bg-negative-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
+                        >
+                          {deletingId === debt.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
+                          Eliminar
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -644,46 +787,88 @@ export default function Debts({
                     }}
                     className="mt-3 grid grid-cols-1 gap-2 rounded-xl border border-border bg-surface-subtle/60 p-3 sm:grid-cols-2"
                   >
-                    <input
-                      type="text"
-                      required
-                      placeholder="¿A quién le debes?"
-                      value={editForm.creditor}
-                      onChange={(e) => setEditForm({ ...editForm, creditor: e.target.value })}
-                      className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
-                    />
-                    <input
-                      type="text"
-                      placeholder="Concepto"
-                      value={editForm.description}
-                      onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
-                      className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
-                    />
-                    <AmountInput
-                      required
-                      placeholder="Monto total"
-                      value={editForm.total_amount}
-                      onChange={(e) => setEditForm({ ...editForm, total_amount: e.target.value })}
-                      className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
-                    />
-                    <select
-                      value={editForm.currency}
-                      disabled={state.history.length > 0}
-                      onChange={(e) => setEditForm({ ...editForm, currency: e.target.value })}
-                      className="rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent disabled:opacity-60"
-                    >
-                      {CURRENCY_OPTIONS.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.label}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="date"
-                      value={editForm.due_date}
-                      onChange={(e) => setEditForm({ ...editForm, due_date: e.target.value })}
-                      className="sm:col-span-2 rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink outline-none focus:border-accent"
-                    />
+                    <div>
+                      <label
+                        htmlFor={`edit-debt-creditor-${debt.id}`}
+                        className="mb-1 block text-[11px] font-medium text-ink-muted"
+                      >
+                        Acreedor o deudor
+                      </label>
+                      <input
+                        id={`edit-debt-creditor-${debt.id}`}
+                        type="text"
+                        required
+                        value={editForm.creditor}
+                        onChange={(e) => setEditForm({ ...editForm, creditor: e.target.value })}
+                        className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor={`edit-debt-description-${debt.id}`}
+                        className="mb-1 block text-[11px] font-medium text-ink-muted"
+                      >
+                        Concepto
+                      </label>
+                      <input
+                        id={`edit-debt-description-${debt.id}`}
+                        type="text"
+                        value={editForm.description}
+                        onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
+                        className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor={`edit-debt-total-${debt.id}`}
+                        className="mb-1 block text-[11px] font-medium text-ink-muted"
+                      >
+                        Monto total
+                      </label>
+                      <AmountInput
+                        id={`edit-debt-total-${debt.id}`}
+                        required
+                        value={editForm.total_amount}
+                        onChange={(e) => setEditForm({ ...editForm, total_amount: e.target.value })}
+                        className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink outline-none focus:border-accent"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor={`edit-debt-currency-${debt.id}`}
+                        className="mb-1 block text-[11px] font-medium text-ink-muted"
+                      >
+                        Moneda
+                      </label>
+                      <select
+                        id={`edit-debt-currency-${debt.id}`}
+                        value={editForm.currency}
+                        disabled={state.history.length > 0}
+                        onChange={(e) => setEditForm({ ...editForm, currency: e.target.value })}
+                        className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent disabled:opacity-60"
+                      >
+                        {CURRENCY_OPTIONS.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label
+                        htmlFor={`edit-debt-date-${debt.id}`}
+                        className="mb-1 block text-[11px] font-medium text-ink-muted"
+                      >
+                        Fecha límite
+                      </label>
+                      <input
+                        id={`edit-debt-date-${debt.id}`}
+                        type="date"
+                        value={editForm.due_date}
+                        onChange={(e) => setEditForm({ ...editForm, due_date: e.target.value })}
+                        className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink outline-none focus:border-accent"
+                      />
+                    </div>
                     <p className="text-[11px] text-ink-subtle sm:col-span-2">
                       {state.history.length > 0
                         ? 'La moneda no se puede cambiar porque la deuda ya tiene movimientos. El total no puede ser menor a lo pagado.'
@@ -752,33 +937,43 @@ export default function Debts({
                               )}
                               {m.currency !== debt.currency && m.debt_amount != null && (
                                 <p className="mt-0.5 text-[11px] text-ink-subtle">
-                                  Aplicado: {formatCurrency(m.debt_amount, debt.currency)}
+                                  Aplicado:{' '}
+                                  <Money amount={m.debt_amount} currency={debt.currency} />
                                 </p>
                               )}
                               {methodLabel && (
                                 <p className="mt-0.5 text-[11px] text-ink-subtle">
                                   {methodLabel}
-                                  {Number(m.fee_amount) > 0
-                                    ? ` · comisión ${formatCurrency(m.fee_amount, m.fee_currency || m.currency)}`
-                                    : ''}
+                                  {Number(m.fee_amount) > 0 ? (
+                                    <>
+                                      {' '}
+                                      · comisión{' '}
+                                      <Money
+                                        amount={m.fee_amount}
+                                        currency={m.fee_currency || m.currency}
+                                      />
+                                    </>
+                                  ) : null}
                                 </p>
                               )}
                             </div>
-                            <span
+                            <Money
+                              amount={m.amount}
+                              currency={m.currency}
                               className={`shrink-0 whitespace-nowrap font-semibold tabular-nums ${
                                 m.type === 'debt_collection' || m.type === 'debt_borrow'
                                   ? 'text-positive'
                                   : 'text-negative'
                               }`}
-                            >
-                              {formatCurrency(m.amount, m.currency)}
-                            </span>
+                            />
                           </div>
                         )
                       })
                     )}
                   </div>
                 )}
+                  </div>
+                </div>
               </div>
             )
           })}
@@ -816,7 +1011,6 @@ export default function Debts({
                 <input
                   type="text"
                   required
-                  placeholder={isReceivable ? 'Ej. Carlos, María…' : 'Ej. Juan, Banco, Internet…'}
                   value={creditor}
                   onChange={(e) => {
                     setCreditor(e.target.value)
@@ -833,7 +1027,6 @@ export default function Debts({
                 </label>
                 <input
                   type="text"
-                  placeholder="Ej. Préstamo, compra, cuota…"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
@@ -845,7 +1038,6 @@ export default function Debts({
                   <label className="mb-1 block text-xs font-medium text-ink-muted">Monto total</label>
                   <AmountInput
                     required
-                    placeholder="0,00"
                     value={totalAmount}
                     onChange={(e) => {
                       setTotalAmount(e.target.value)
@@ -955,7 +1147,6 @@ export default function Debts({
                         Comisión ({selectedFormAccount.currency})
                       </label>
                       <AmountInput
-                        placeholder="0,00"
                         value={formFee}
                         onChange={(e) => {
                           setFormFee(e.target.value)
@@ -985,7 +1176,6 @@ export default function Debts({
                 <label className="mb-1 block text-xs font-medium text-ink-muted">Nota (opcional)</label>
                 <input
                   type="text"
-                  placeholder="Ej. Cuota inicial, préstamo personal…"
                   value={formNote}
                   onChange={(e) => setFormNote(e.target.value)}
                   className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
@@ -1036,7 +1226,10 @@ export default function Debts({
                 </h3>
                 <p className="mt-0.5 text-xs text-ink-subtle">
                   {payDebt.creditor} · restante{' '}
-                  {formatCurrency(debtStates.get(payDebt.id)?.remaining || 0, payDebt.currency)}
+                  <Money
+                    amount={debtStates.get(payDebt.id)?.remaining || 0}
+                    currency={payDebt.currency}
+                  />
                 </p>
               </div>
               <button
