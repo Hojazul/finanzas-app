@@ -95,6 +95,7 @@ export default function MovementForm({
   onSubmit,
   onAddCategory,
   submitLabel,
+  allowInsufficientBalance = false,
 }) {
   const activeAccounts = useMemo(
     () => sortAccountsForDisplay((data.accounts || []).filter((a) => !a.archived_at)),
@@ -474,6 +475,17 @@ export default function MovementForm({
     const accBalance = balances.get(account.id) || 0
     const fmt = (value, currency) => formatCurrency(value, currency)
 
+    // En el registro por voz de varios movimientos, el saldo puede llegar
+    // después (por ejemplo, un cambio dictado al final). No bloquea la
+    // preparación del borrador: se avisa y el guardado real valida.
+    const reportBalanceIssue = (message) => {
+      if (allowInsufficientBalance) {
+        result.warning = `${message}. Se valida al guardar el lote.`
+      } else {
+        result.error = message
+      }
+    }
+
     const basePayload = {
       account_id: account.id,
       method_id: usesPaymentMethod ? methodId || null : null,
@@ -509,7 +521,7 @@ export default function MovementForm({
       case 'expense': {
         const total = round4(amountNum + feeVal)
         if (accBalance + 0.0001 < total) {
-          result.error = `Saldo insuficiente en ${account.name}. Disponible: ${fmt(accBalance, account.currency)}`
+          reportBalanceIssue(`Saldo insuficiente en ${account.name}. Disponible: ${fmt(accBalance, account.currency)}`)
         }
         result.lines = [
           `Sale de ${account.name}: ${fmt(total, account.currency)}`,
@@ -544,7 +556,7 @@ export default function MovementForm({
           return result
         }
         if (accBalance + 0.0001 < amountNum) {
-          result.error = `Saldo insuficiente en ${account.name}. Disponible: ${fmt(accBalance, account.currency)}`
+          reportBalanceIssue(`Saldo insuficiente en ${account.name}. Disponible: ${fmt(accBalance, account.currency)}`)
         }
         const received = round4(amountNum - feeVal)
         result.lines = [
@@ -579,7 +591,7 @@ export default function MovementForm({
           return result
         }
         if (accBalance + 0.0001 < amountNum) {
-          result.error = `Saldo insuficiente en ${account.name}. Disponible: ${fmt(accBalance, account.currency)}`
+          reportBalanceIssue(`Saldo insuficiente en ${account.name}. Disponible: ${fmt(accBalance, account.currency)}`)
         }
         const received = round4(
           convertCurrency(amountNum - feeVal, account.currency, target.currency, effectiveRate, effectiveBcv)
@@ -630,7 +642,7 @@ export default function MovementForm({
         }
         const debitOrCredit = isPayment ? amountNum + feeVal : amountNum - feeVal
         if (isPayment && accBalance + 0.0001 < debitOrCredit) {
-          result.error = `Saldo insuficiente en ${account.name}. Disponible: ${fmt(accBalance, account.currency)}`
+          reportBalanceIssue(`Saldo insuficiente en ${account.name}. Disponible: ${fmt(accBalance, account.currency)}`)
         }
         result.lines = [
           `Aplicado a deuda: ${fmt(applied, debt.currency)}`,
@@ -661,7 +673,7 @@ export default function MovementForm({
         if (mode === 'savings_deposit') {
           const debit = round4(converted + feeVal)
           if (accBalance + 0.0001 < debit) {
-            result.error = `Saldo insuficiente en ${account.name}. Disponible: ${fmt(accBalance, account.currency)}`
+            reportBalanceIssue(`Saldo insuficiente en ${account.name}. Disponible: ${fmt(accBalance, account.currency)}`)
           }
           result.lines = [
             `Sale de ${account.name}: ${fmt(debit, account.currency)}`,

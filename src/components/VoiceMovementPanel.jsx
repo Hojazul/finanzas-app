@@ -11,9 +11,10 @@ import {
   Sparkles,
 } from 'lucide-react'
 import MovementForm from './MovementForm'
+import VoiceBatchReview from './VoiceBatchReview'
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition'
 import { useCloudRecorder } from '../hooks/useCloudRecorder'
-import { parseVoiceCommand } from '../lib/ledger/voiceParser'
+import { parseVoiceCommand, parseVoiceCommands } from '../lib/ledger/voiceParser'
 import { buildKeyterms } from '../lib/ledger/voiceKeyterms'
 import { MOVEMENT_TYPE_LABELS, CURRENCY_LABELS } from '../lib/ledger/constants'
 import { formatInputNumber } from '../lib/formatters'
@@ -28,6 +29,7 @@ export default function VoiceMovementPanel({
   const [step, setStep] = useState('input') // input | draft
   const [text, setText] = useState('')
   const [parsed, setParsed] = useState(null)
+  const [batch, setBatch] = useState(null)
   const [selectedDebtId, setSelectedDebtId] = useState('')
   const [selectedGoalId, setSelectedGoalId] = useState('')
   const [parseError, setParseError] = useState('')
@@ -66,6 +68,16 @@ export default function VoiceMovementPanel({
       return
     }
     setParseError('')
+    // Primero se intenta interpretar como lote: si la frase describe varias
+    // operaciones, se muestran en tarjetas para revisarlas y guardarlas juntas.
+    const multi = parseVoiceCommands(trimmed, data)
+    if (multi.segments.length > 1) {
+      setBatch(multi)
+      setParsed(null)
+      setStep('draft')
+      return
+    }
+    setBatch(null)
     const result = parseVoiceCommand(trimmed, data)
     setParsed(result)
     // Alternativas como sugerencias: solo si la interpretación principal
@@ -122,6 +134,7 @@ export default function VoiceMovementPanel({
     cloud.reset()
     setStep('input')
     setParsed(null)
+    setBatch(null)
     setParseError('')
     setSelectedDebtId('')
     setSelectedGoalId('')
@@ -333,6 +346,10 @@ export default function VoiceMovementPanel({
               </>
             )}
           </p>
+          <p className="mt-1 text-[11px] text-ink-subtle">
+            Puedes dictar varias operaciones a la vez: “gasté 5$ a Vivian por un yogur,
+            compré 30$ BCV en comida y cambié 30 USDT a 1089,32”.
+          </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -396,6 +413,20 @@ export default function VoiceMovementPanel({
           Interpretar comando
         </button>
       </div>
+    )
+  }
+
+  if (!draft && batch) {
+    return (
+      <VoiceBatchReview
+        parsed={batch}
+        data={data}
+        rate={rate}
+        bcvRate={bcvRate}
+        actions={actions}
+        onCompleted={onCompleted}
+        onBack={backToInput}
+      />
     )
   }
 

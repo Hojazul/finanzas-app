@@ -242,6 +242,9 @@ const SPEECH_CONFUSIONS = [
   [/\bpago\s+movi\b/g, 'pago movil'],
   [/\bbinan(?:ce)?\b/g, 'binance'],
   [/\bviletera\b/g, 'billetera'],
+  // "5$" o "30 $ BCV" dictados o escritos con el signo.
+  [/\$\s*bcv\b/g, 'dolares bcv'],
+  [/\$/g, ' dolares '],
 ]
 
 export function normalizeSpeechText(text) {
@@ -250,6 +253,339 @@ export function normalizeSpeechText(text) {
     out = out.replace(pattern, replacement)
   }
   return out.replace(/\s+/g, ' ').trim()
+}
+
+// ---------------------------------------------------------------------------
+// Varios movimientos en una frase
+// ---------------------------------------------------------------------------
+
+// Verbos que abren una operación nueva. Ya llegan normalizados (minúsculas,
+// sin tildes), igual que el texto que se analiza.
+const ACTION_VERBS = new Set([
+  'gaste',
+  'gastar',
+  'gasto',
+  'compre',
+  'comprar',
+  'compra',
+  'pague',
+  'pagar',
+  'pago',
+  'abone',
+  'abonar',
+  'abono',
+  'cambie',
+  'cambiar',
+  'cambio',
+  'convierti',
+  'converti',
+  'convertir',
+  'recibi',
+  'recibir',
+  'recibo',
+  'ingrese',
+  'ingresar',
+  'aporte',
+  'aportar',
+  'transferi',
+  'transferir',
+  'vendi',
+  'vender',
+  'cobre',
+  'cobrar',
+  'saque',
+  'sacar',
+  'retire',
+  'retirar',
+  'ahorre',
+  'ahorrar',
+  'guarde',
+  'guardar',
+  'preste',
+  'prestar',
+  'pedi',
+  'pedir',
+])
+
+// Conectores que siempre abren un segmento nuevo.
+const STRONG_CONNECTORS = new Set(['tambien', 'ademas', 'aparte', 'luego', 'despues'])
+
+// Conectores que solo abren segmento delante de "a" (otra a Celina…).
+const ORDINAL_CONNECTORS = new Set(['otra', 'otro'])
+
+const MAX_SEGMENTS = 8
+
+function hasLetter(token) {
+  return /[a-z]/i.test(token)
+}
+
+/**
+ * Corta por puntuación (coma, punto, punto y coma) solo cuando va seguida de
+ * espacio. Así "1089,32" o "1089.32" quedan intactos.
+ */
+function splitClauses(text) {
+  return text
+    .split(/[.;,]+(?=\s)/)
+    .map((chunk) => chunk.trim())
+    .filter(Boolean)
+}
+
+/**
+ * Divide una cláusula en operaciones usando verbos de acción y conectores.
+ * Los números ya vienen convertidos a dígitos, así que "cincuenta y tres" no
+ * se parte.
+ */
+function splitClauseByVerbs(clause) {
+  const tokens = clause.split(/\s+/).filter(Boolean)
+  const out = []
+  let current = []
+
+  const flush = () => {
+    if (!current.length) return
+    // Conectores sueltos al final del trozo no aportan; se descartan.
+    while (
+      current.length &&
+      (STRONG_CONNECTORS.has(current[current.length - 1]) ||
+        current[current.length - 1] === 'y' ||
+        current[current.length - 1] === 'e')
+    ) {
+      current.pop()
+    }
+    if (current.length) out.push(current.join(' '))
+    current = []
+  }
+
+  const isNumberToken = (t) => isNumberishToken(t) || /^\d/.test(t)
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]
+    const next = tokens[i + 1]
+    const prev = tokens[i - 1]
+
+    if (STRONG_CONNECTORS.has(token)) {
+      // "un yogur y también 5$": no dejar la "y" pegada al trozo anterior.
+      const last = current[current.length - 1]
+      if (last === 'y' || last === 'e') current.pop()
+      flush()
+      continue
+    }
+
+    if ((token === 'y' || token === 'e') && ACTION_VERBS.has(next)) {
+      flush()
+      continue
+    }
+
+    if (ORDINAL_CONNECTORS.has(token) && (next === 'a' || ACTION_VERBS.has(next))) {
+      flush()
+      current = [token]
+      continue
+    }
+
+    if (
+      ACTION_VERBS.has(token) &&
+      current.length > 0 &&
+      // "por un yogur", "por gasto hormiga": el "verbo" es parte de la nota.
+      !['por', 'para', 'de', 'con', 'en', 'del'].includes(prev) &&
+      // "5 y 10 dólares" es un solo movimiento: no cortar pegado a un número.
+      !isNumberToken(prev)
+    ) {
+      flush()
+      current = [token]
+      continue
+    }
+
+    current.push(token)
+  }
+
+  flush()
+  return out
+}
+
+/** Fusiona trozos demasiado cortos (restos de conectores) con el anterior. */
+function mergeShortPieces(pieces) {
+  const out = []
+  for (const piece of pieces) {
+    const useful = piece.split(/\s+/).filter((t) => hasLetter(t)).length
+    if (useful < 1 && out.length) {
+      out[out.length - 1] = `${out[out.length - 1]} ${piece}`.trim()
+      continue
+    }
+    out.push(piece)
+  }
+  return out
+}
+
+function clampSegments(pieces) {
+  if (pieces.length <= MAX_SEGMENTS) {
+    return { pieces, overflow: 0 }
+  }
+  const kept = pieces.slice(0, MAX_SEGMENTS - 1)
+  const rest = pieces.slice(MAX_SEGMENTS - 1).join(', ')
+  return { pieces: [...kept, rest], overflow: pieces.length - MAX_SEGMENTS + 1 }
+}
+
+const NOTE_STOPWORDS = new Set([
+  'un',
+  'una',
+  'unos',
+  'unas',
+  'el',
+  'la',
+  'los',
+  'las',
+  'mi',
+  'mis',
+  'de',
+  'del',
+  'en',
+])
+
+function cleanNoteWord(word) {
+  return String(word || '')
+    .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .trim()
+}
+
+/**
+ * Nota corta del segmento, para no perder el contexto que se dictó:
+ * "5$ a Vivian por un yogur" → "Vivian · yogur".
+ */
+function extractSegmentNote(piece, draft, data = {}) {
+  const tokens = piece.split(/\s+/).filter(Boolean)
+  const parts = []
+
+  // Persona/lugar tras "a" cuando no corresponde a una deuda, apartado ni cuenta.
+  const hasEntity = Boolean(draft.debt_id || draft.savings_goal_id)
+  if (!hasEntity) {
+    const known = new Set()
+    for (const item of [
+      ...(data.accounts || []),
+      ...(data.debts || []),
+      ...(data.savings_goals || []),
+    ]) {
+      for (const raw of [item?.name, item?.creditor, item?.description]) {
+        const norm = normalizeText(raw)
+        if (norm) known.add(norm)
+      }
+    }
+    const aIdx = tokens.indexOf('a')
+    if (aIdx >= 0 && aIdx + 1 < tokens.length) {
+      const candidate = cleanNoteWord(tokens[aIdx + 1])
+      const normalizedCandidate = normalizeText(candidate)
+      if (
+        candidate &&
+        candidate.length >= 3 &&
+        !/^\d/.test(candidate) &&
+        !known.has(normalizedCandidate) &&
+        !['la', 'el', 'los', 'las', 'mi', 'mis', 'una', 'un'].includes(normalizedCandidate)
+      ) {
+        parts.push(candidate)
+      }
+    }
+  }
+
+  const stopIdx = tokens.findIndex((t) => t === 'por' || t === 'para')
+  if (stopIdx >= 0) {
+    const rest = tokens
+      .slice(stopIdx + 1)
+      .map(cleanNoteWord)
+      .filter((t) => t && !isNumberishToken(t) && !/^\d/.test(t) && !NOTE_STOPWORDS.has(t))
+    if (rest.length) parts.push(rest.join(' '))
+  }
+
+  const note = parts.filter(Boolean).join(' · ').replace(/\s+/g, ' ').trim()
+  return note.slice(0, 80)
+}
+
+/**
+ * Interpreta varias operaciones dictadas en una sola frase.
+ *
+ * Devuelve los segmentos en el orden dictado (para revisarlos y editarlos) y
+ * `order`, el orden recomendado de guardado: los cambios van primero para que
+ * los gastos que dependen de ellos encuentren saldo.
+ */
+export function parseVoiceCommands(rawText, data = {}) {
+  const original = String(rawText || '').trim()
+  if (!original) {
+    return { transcript: original, normalized: '', segments: [], order: [], warnings: [] }
+  }
+
+  const normalized = normalizeSpeechText(original)
+  const numbered = replaceNumberWords(normalized)
+
+  const pieces = []
+  for (const clause of splitClauses(numbered)) {
+    pieces.push(...splitClauseByVerbs(clause))
+  }
+  const merged = mergeShortPieces(pieces)
+  const { pieces: limited, overflow } = clampSegments(merged)
+
+  const warnings = []
+  if (overflow > 0) {
+    warnings.push(
+      `La frase traía ${limited.length + overflow - 1} operaciones; agrupé las últimas. Divide el dictado en tandas para mayor precisión.`
+    )
+  }
+
+  const segments = limited.map((piece, index) => {
+    const parsed = parseVoiceCommand(piece, data)
+    const note = parsed.draft.note || extractSegmentNote(piece, parsed.draft, data)
+    return {
+      index,
+      transcript: piece,
+      draft: { ...parsed.draft, note },
+      missing: parsed.missing,
+      warnings: parsed.warnings,
+      dependsOn: [],
+      inheritedType: false,
+    }
+  })
+
+  // Tipo heredado: "… a Vivian por un yogur y otra a Celina por gasto hormiga"
+  // La segunda parte no repite el verbo, así que toma el tipo anterior.
+  for (let i = 1; i < segments.length; i += 1) {
+    const seg = segments[i]
+    const unsure = seg.warnings.some((w) => w.includes('No identifiqué'))
+    if (!unsure) continue
+    segments[i] = {
+      ...seg,
+      draft: { ...seg.draft, type: segments[i - 1].draft.type },
+      warnings: seg.warnings.filter((w) => !w.includes('No identifiqué')),
+      inheritedType: true,
+    }
+  }
+
+  // Dependencias informativas: un segmento sin cuenta propia que comparte
+  // moneda con el destino de un cambio anterior.
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i]
+    if (seg.draft.account_id) continue
+    const currency = seg.draft.currency
+    if (!currency) continue
+    const deps = []
+    for (let j = 0; j < i; j += 1) {
+      const prev = segments[j]
+      if (prev.draft.type !== 'exchange') continue
+      const target = (data.accounts || []).find((a) => a.id === prev.draft.target_account_id)
+      if (target && target.currency === currency) deps.push(j)
+    }
+    if (deps.length) segments[i] = { ...seg, dependsOn: deps }
+  }
+
+  const exchanges = segments.filter((s) => s.draft.type === 'exchange').map((s) => s.index)
+  const rest = segments.filter((s) => s.draft.type !== 'exchange').map((s) => s.index)
+  const order = [...exchanges, ...rest]
+
+  return {
+    transcript: original,
+    normalized,
+    segments,
+    order,
+    warnings,
+    needsReview: segments.some(
+      (s) => s.missing.length > 0 || s.warnings.length > 0 || s.draft.confidence < 0.6
+    ),
+  }
 }
 
 function findByName(text, items, fields = ['name']) {

@@ -107,6 +107,40 @@ export function useFinanceData() {
     }
   }, [addToast, reloadData])
 
+  // Guarda varios movimientos en orden y reporta cuáles fallaron. Es parcial:
+  // un fallo de saldo en una tarjeta no descarta las demás.
+  const addMovements = useCallback(async (payloads = []) => {
+    const list = Array.isArray(payloads) ? payloads : []
+    const saved = []
+    const failed = []
+    for (let i = 0; i < list.length; i += 1) {
+      const payload = list[i]
+      try {
+        const result = await api.createMovement(payload, userRef.current)
+        saved.push({ index: i, result })
+      } catch (err) {
+        failed.push({ index: i, error: err?.message || 'No se pudo guardar' })
+      }
+    }
+    if (saved.length > 0) {
+      await reloadData(userRef.current)
+      setLastSavedAt(new Date().toISOString())
+    }
+    if (failed.length === 0 && saved.length > 0) {
+      addToast(
+        saved.length === 1 ? 'Movimiento guardado' : `${saved.length} movimientos guardados`
+      )
+    } else if (saved.length > 0) {
+      addToast(
+        `${saved.length} guardados · ${failed.length} con error`,
+        'error'
+      )
+    } else if (failed.length > 0) {
+      addToast(failed[0].error, 'error')
+    }
+    return { ok: failed.length === 0, saved, failed }
+  }, [addToast, reloadData])
+
   const actions = {
     addAccount: (payload) => run(() => api.createAccount(payload, userRef.current), 'Cuenta creada'),
     updateAccount: (payload) =>
@@ -119,6 +153,7 @@ export function useFinanceData() {
         () => api.createMovement(payload, userRef.current),
         MOVEMENT_SUCCESS[payload?.type] || MOVEMENT_TYPE_LABELS[payload?.type] || 'Movimiento registrado'
       ),
+    addMovements,
     voidMovement: (movementId, reason) =>
       run(() => api.voidMovement(movementId, reason, userRef.current), 'Movimiento anulado'),
 

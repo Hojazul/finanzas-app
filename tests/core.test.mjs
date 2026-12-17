@@ -13,7 +13,7 @@ globalThis.localStorage = {
 const eng = await import('../src/lib/ledger/localEngine.js')
 const selectors = await import('../src/lib/ledger/selectors.js')
 const fees = await import('../src/lib/fees.js')
-const { parseVoiceCommand, normalizeSpeechText } = await import('../src/lib/ledger/voiceParser.js')
+const { parseVoiceCommand, parseVoiceCommands, normalizeSpeechText } = await import('../src/lib/ledger/voiceParser.js')
 const { buildKeyterms } = await import('../src/lib/ledger/voiceKeyterms.js')
 const { parseBackupFile, buildBackupFile } = await import('../src/lib/backup.js')
 const { LOCAL_KEY_V2 } = await import('../src/lib/ledger/constants.js')
@@ -859,4 +859,120 @@ test('migración local v1 conserva saldos', () => {
   assert.equal(ves.opening_balance, 500)
   assert.ok(store.get('finanzas_app_local_data_v1_backup'))
   assert.ok(store.get(LOCAL_KEY_V2))
+})
+
+// ---------------------------------------------------------------------------
+// Fase 1: varios movimientos en una sola frase
+// ---------------------------------------------------------------------------
+
+test('voz múltiple: cinco operaciones en una frase', () => {
+  const s = fresh()
+  eng.createDebt({
+    direction: 'payable',
+    creditor: 'Maritza',
+    description: 'prestamo',
+    total_amount: 100,
+    currency: 'USDT',
+  })
+  const state = eng.loadLocalData()
+  assert.ok(s)
+
+  const frase =
+    'Gasté 5$ a Vivian por un yogur, gasté 5$ a Celina por gasto hormiga, compré una comida de 30$ BCV, aboné 30 USDT a Maritza y cambié 30 USDT a 1089,32'
+  const r = parseVoiceCommands(frase, state)
+
+  assert.equal(r.segments.length, 5)
+  assert.deepEqual(
+    r.segments.map((seg) => seg.draft.type),
+    ['expense', 'expense', 'expense', 'debt_payment', 'exchange']
+  )
+  assert.deepEqual(
+    r.segments.map((seg) => seg.draft.amount),
+    [5, 5, 30, 30, 30]
+  )
+  assert.deepEqual(
+    r.segments.slice(0, 3).map((seg) => seg.draft.currency),
+    ['USD_BCV', 'USD_BCV', 'USD_BCV']
+  )
+  assert.equal(r.segments[3].draft.debt_id, state.debts[0].id)
+  assert.equal(r.segments[4].draft.rate_used, 1089.32)
+  // Los gastos quedan completos; el cambio aún necesita saber desde qué cuenta.
+  assert.ok(r.segments.slice(0, 4).every((seg) => seg.missing.length === 0))
+  assert.deepEqual(r.segments[4].missing, ['cuenta'])
+  // Los cambios se guardan primero para que los gastos tengan saldo.
+  assert.equal(r.order[0], 4)
+})
+
+test('voz múltiple: no parte números en palabras ni un solo movimiento', () => {
+  const s = fresh()
+  const state = eng.loadLocalData()
+  assert.ok(s)
+
+  const solo = 'Gasté cincuenta y tres dólares BCV en transporte'
+  const uno = parseVoiceCommands(solo, state)
+  assert.equal(uno.segments.length, 1)
+  assert.equal(uno.segments[0].draft.amount, 53)
+  // Igual que el parser de un solo movimiento.
+  assert.deepEqual(uno.segments[0].draft, parseVoiceCommand(solo, state).draft)
+
+  const dos = 'Gasté 10 dólares BCV en comida y 20 dólares BCV en transporte'
+  const multi = parseVoiceCommands(dos, state)
+  assert.equal(multi.segments.length, 1)
+  assert.equal(multi.segments[0].draft.amount, 10)
+
+  const conY = 'Pagué 5$ a Vivian y también 5$ a Celina'
+  const cortado = parseVoiceCommands(conY, state)
+  assert.equal(cortado.segments.length, 2)
+})
+
+test('voz múltiple: orden de guardado y tope de segmentos', () => {
+  const s = fresh()
+  const state = eng.loadLocalData()
+  assert.ok(s)
+
+  const dosCambios = 'Cambié 10 USDT a 50 y gasté 5 dólares BCV en comida'
+  const r = parseVoiceCommands(dosCambios, state)
+  assert.equal(r.segments.length, 2)
+  assert.deepEqual(r.order, [0, 1])
+
+  const muchos = Array.from({ length: 10 }, (_, i) => `Gasté ${i + 1} dólares BCV en comida`).join(', ')
+  const tope = parseVoiceCommands(muchos, state)
+  assert.ok(tope)
+  assert.equal(tope.segments.length, 8)
+  assert.ok(tope.warnings.some((w) => w.includes('agrupé')))
+})
+
+test('voz múltiple: nota con persona y motivo por segmento', () => {
+  const s = fresh()
+  const state = eng.loadLocalData()
+  assert.ok(s)
+
+  const r = parseVoiceCommands(
+    'Gasté 5$ a Vivian por un yogur y gasté 5$ a Celina por gasto hormiga',
+    state
+  )
+  assert.equal(r.segments.length, 2)
+  assert.match(r.segments[0].draft.note, /Vivian/i)
+  assert.match(r.segments[0].draft.note, /yogur/i)
+  assert.match(r.segments[1].draft.note, /Celina/i)
+  assert.match(r.segments[1].draft.note, /hormiga/i)
+  // La categoría no se copia entre segmentos.
+  assert.notEqual(r.segments[0].draft.category_id, undefined)
+})
+
+test('voz múltiple: hereda el tipo cuando falta el verbo', () => {
+  const s = fresh()
+  const state = eng.loadLocalData()
+  assert.ok(s)
+
+  const r = parseVoiceCommands(
+    'Gasté 5 dólares BCV a Vivian por un yogur y otra a Celina por gasto hormiga',
+    state
+  )
+  assert.equal(r.segments.length, 2)
+  assert.ok(r.segments.every((seg) => seg.draft.type === 'expense'))
+  assert.equal(r.segments[0].draft.amount, 5)
+  // La segunda operación no repite el monto: se pide completarlo.
+  assert.equal(r.segments[1].draft.amount, null)
+  assert.ok(r.segments[1].missing.includes('monto'))
 })
