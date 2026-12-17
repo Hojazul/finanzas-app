@@ -474,6 +474,76 @@ test('voz: vocabulario para transcripción en la nube', () => {
   assert.ok(sucios.every((t) => t.trim() === t && t.length <= 40))
 })
 
+test('voz: cuenta por moneda y verbos en infinitivo', () => {
+  const s = fresh()
+  const expenseCat = s.categories.find((c) => c.type === 'expense')
+  eng.createSavingsGoal({
+    name: 'Cumpleanos Martiza',
+    kind: 'goal',
+    target_amount: 100,
+    currency: 'USDT',
+  })
+  const state = eng.loadLocalData()
+
+  // "abonar" (infinitivo) + meta: es aporte, no gasto.
+  const usdtAcc = state.accounts.find((a) => a.currency === 'USDT')
+  const stateGoal = state.savings_goals.find((g) => g.name === 'Cumpleanos Martiza')
+  const aporte = parseVoiceCommand('Abonar 30 usdt a cumpleaños martiza', state)
+  assert.equal(aporte.draft.type, 'savings_deposit')
+  assert.equal(aporte.draft.savings_goal_id, stateGoal.id)
+  assert.equal(aporte.draft.amount_currency, 'USDT')
+  assert.equal(aporte.draft.account_id, usdtAcc.id)
+
+  // Dólares BCV: es una tasa, no una cuenta. Se paga desde bolívares.
+  const state2 = eng.loadLocalData()
+  // Los IDs se leen del mismo estado que recibe el parser.
+  const vesAcc = state2.accounts.find((a) => a.currency === 'VES')
+  const bcv = parseVoiceCommand('Gasté 30 dólares al BCV en compras de la casa', state2)
+  assert.equal(bcv.draft.type, 'expense')
+  assert.equal(bcv.draft.currency, 'USD_BCV')
+  assert.equal(bcv.draft.amount_currency, 'USD_BCV')
+  assert.equal(bcv.draft.account_id, vesAcc.id)
+
+  // Con la categoría dicha ("comida"), se reconoce.
+  const bcvCat = parseVoiceCommand('Gasté 30 dólares al BCV en comida', state2)
+  assert.equal(bcvCat.draft.currency, 'USD_BCV')
+  assert.equal(bcvCat.draft.category_id, expenseCat.id)
+
+  // Bolívares dichos: la cuenta en Bs. y sin conversión.
+  const bs = parseVoiceCommand('Gasté 120 bolívares en comida', state2)
+  assert.equal(bs.draft.amount_currency, 'VES')
+  assert.equal(bs.draft.account_id, vesAcc.id)
+
+  // "abonar a la deuda" sigue siendo pago de deuda, no ahorro.
+  const debt = eng.createDebt({
+    direction: 'payable',
+    creditor: 'Juan',
+    description: 'Prestamo',
+    total_amount: 100,
+    currency: 'USDT',
+    date: '2026-12-15',
+    fee_amount: 0,
+  }).debt
+  const pago = parseVoiceCommand('Abonar 50 a la deuda de Juan', eng.loadLocalData())
+  assert.equal(pago.draft.type, 'debt_payment')
+  assert.equal(pago.draft.debt_id, debt.id)
+
+  // Deuda mencionada pero inexistente: pide elegirla y no cae en ahorro.
+  const desconocida = parseVoiceCommand('Abonar 20 a la deuda del vecino', state)
+  assert.equal(desconocida.draft.type, 'debt_payment')
+  assert.ok(desconocida.missing.includes('deuda'))
+  assert.equal(new Set(desconocida.missing).size, desconocida.missing.length)
+
+  // Dos cuentas en Bs. y se dice BCV: no se adivina la cuenta.
+  const multiple = {
+    ...state,
+    accounts: [...state.accounts, { id: 'otra', name: 'Otro banco', currency: 'VES' }],
+  }
+  const ambiguo = parseVoiceCommand('Gasté 30 dólares al BCV en comida', multiple)
+  assert.equal(ambiguo.draft.account_id, null)
+  assert.ok(ambiguo.warnings.some((w) => w.includes('varias cuentas')))
+})
+
 test('categorías: crear, editar y evitar duplicados', () => {
   const s = fresh()
   const before = s.categories.length

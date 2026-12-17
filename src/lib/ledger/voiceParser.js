@@ -439,22 +439,88 @@ export function parseVoiceCommand(rawText, data = {}) {
   if (matchedGoal) draft.savings_goal_id = matchedGoal.id
   if (matchedDebt) draft.debt_id = matchedDebt.id
 
+  /**
+   * Dólares BCV no es una cuenta: es una tasa. Siempre se paga desde una
+   * cuenta en bolívares. Devuelve la cuenta de esa moneda si hay exactamente
+   * una; si hay varias, el usuario debe elegir.
+   */
+  const accountsByCurrency = (currency) =>
+    accounts.filter((a) => a.currency === currency)
+
+  // Moneda en la que el usuario dictó el monto (antes de convertirlo a la
+  // moneda de la cuenta). Puede ser distinta de `draft.currency`.
+  draft.amount_currency = draft.currency
+
   // --- Tipo de movimiento ---
-  const incomeWords = ['recibi', 'recibo', 'ingreso', 'ingrese', 'gane', 'salario']
-  const expenseWords = ['gaste', 'gasto', 'compre', 'compra', 'pague', 'pago']
+  // Se incluyen formas conjugadas y el infinitivo ("abonar", "aportar"...)
+  // porque al dictar es muy común usar el infinitivo.
+  const incomeWords = [
+    'recibi',
+    'recibir',
+    'recibo',
+    'ingreso',
+    'ingrese',
+    'gane',
+    'ganar',
+    'salario',
+  ]
+  const expenseWords = [
+    'gaste',
+    'gastar',
+    'gasto',
+    'compre',
+    'comprar',
+    'compra',
+    'pague',
+    'pagar',
+    'pago',
+  ]
   const transferWords = [
     'transfiera',
     'transferi',
+    'transferir',
     'transferencia',
     'pase',
+    'pasar',
     'envie',
+    'enviar',
     'entre cuentas',
     'entre mis cuentas',
   ]
-  const exchangeWords = ['cambie', 'cambio', 'convierti', 'converti']
-  const depositWords = ['aporte', 'ahorre', 'ahorrar', 'guarde', 'guarda']
-  const withdrawWords = ['retire', 'retiro', 'saque', 'sacar']
-  const debtWords = ['abone', 'abono', 'deuda', 'cancele', 'cuota']
+  const exchangeWords = [
+    'cambie',
+    'cambiar',
+    'cambio',
+    'convierti',
+    'convertir',
+    'converti',
+  ]
+  const depositWords = [
+    'aporte',
+    'aportar',
+    'ahorre',
+    'ahorrar',
+    'guarde',
+    'guardar',
+    'guarda',
+    // "abonar a la meta": si hay apartado reconocido se trata como aporte;
+    // si hay deuda en contexto, la rama de deuda tiene prioridad.
+    'abonar',
+    'abone',
+    'abono',
+    'depositar',
+    'deposite',
+  ]
+  const withdrawWords = ['retire', 'retirar', 'retiro', 'saque', 'sacar']
+  const debtWords = [
+    'abone',
+    'abonar',
+    'abono',
+    'deuda',
+    'cancele',
+    'cancelar',
+    'cuota',
+  ]
   // "me pagaron" es ambiguo: es ingreso si no hay deuda en contexto y es
   // abono/cobro cuando el comando se refiere a una deuda existente.
   const collectWords = ['cobre', 'cobro', 'me pago', 'me pagaron']
@@ -480,6 +546,24 @@ export function parseVoiceCommand(rawText, data = {}) {
 
   if (isWithdraw) {
     draft.type = 'savings_withdrawal'
+  } else if (debtReference || (matchedDebt && hasDebtKeyword)) {
+    // La deuda manda: "abonar a la deuda de Juan" no es un ahorro aunque
+    // use el verbo "abonar".
+    const isCollection =
+      matchedDebt.direction === 'receivable' ||
+      (hasWord(text, collectWords) &&
+        !hasWord(text, ['pague', 'pago', 'abone', 'abono']))
+    draft.type = isCollection ? 'debt_collection' : 'debt_payment'
+  } else if (
+    hasDebtKeyword &&
+    !matchedGoal &&
+    hasWord(text, ['abone', 'abonar', 'abono', 'cancele', 'cancelar', 'cuota'])
+  ) {
+    // Menciona una deuda con verbo de pago pero no se encontró: pedir que la
+    // elija. "me pagaron de la deuda..." sigue siendo ambiguo y no entra aquí.
+    draft.type = 'debt_payment'
+    missing.push('deuda')
+    warnings.push('Mencionaste una deuda, pero no reconocí cuál. Elígela abajo.')
   } else if ((isDeposit && matchedGoal) || (hasWord(text, savingsIntentWords) && matchedGoal)) {
     draft.type = 'savings_deposit'
   } else if (isDeposit && !matchedDebt) {
@@ -487,12 +571,6 @@ export function parseVoiceCommand(rawText, data = {}) {
     draft.type = 'savings_deposit'
     missing.push('apartado')
     warnings.push('Parece un aporte a un apartado, pero no reconocí cuál. Elígelo abajo.')
-  } else if (debtReference || (matchedDebt && hasDebtKeyword)) {
-    const isCollection =
-      matchedDebt.direction === 'receivable' ||
-      (hasWord(text, collectWords) &&
-        !hasWord(text, ['pague', 'pago', 'abone', 'abono']))
-    draft.type = isCollection ? 'debt_collection' : 'debt_payment'
   } else if (isExchange) {
     draft.type = 'exchange'
   } else if (isTransfer) {
@@ -522,6 +600,24 @@ export function parseVoiceCommand(rawText, data = {}) {
       draft.target_account_id = matchedAccounts[1].id
     } else if (matchedAccounts.length === 1) {
       draft.account_id = matchedAccounts[0].id
+    }
+  } else if (!draft.account_id && draft.currency) {
+    // Deducción de cuenta por la moneda dicha:
+    // - USDT  -> la cuenta en USDT.
+    // - Bs.   -> la cuenta en bolívares.
+    // - $ BCV -> es una TASA, no una cuenta: se paga desde bolívares.
+    let targetCurrency = draft.currency
+    if (draft.currency === 'USD_BCV') {
+      const vesAccounts = accountsByCurrency('VES')
+      targetCurrency = vesAccounts.length ? 'VES' : 'USD_BCV'
+    }
+    const candidates = accountsByCurrency(targetCurrency)
+    if (candidates.length === 1) {
+      draft.account_id = candidates[0].id
+    } else if (candidates.length > 1) {
+      warnings.push(
+        `Dijiste ${draft.currency === 'USD_BCV' ? '$ BCV' : draft.currency} y hay varias cuentas en esa moneda: elige cuál.`
+      )
     }
   }
 
@@ -562,6 +658,8 @@ export function parseVoiceCommand(rawText, data = {}) {
   }
   if (!draft.account_id && accounts.length > 0) missing.push('cuenta')
 
+  const uniqueMissing = [...new Set(missing)]
+
   // Confianza simple
   let confidence = 0.3
   if (draft.amount) confidence += 0.25
@@ -575,7 +673,7 @@ export function parseVoiceCommand(rawText, data = {}) {
     transcript: original,
     normalized,
     draft,
-    missing,
+    missing: uniqueMissing,
     warnings,
   }
 }

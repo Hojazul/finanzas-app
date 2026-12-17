@@ -15,7 +15,8 @@ import { useSpeechRecognition } from '../hooks/useSpeechRecognition'
 import { useCloudRecorder } from '../hooks/useCloudRecorder'
 import { parseVoiceCommand } from '../lib/ledger/voiceParser'
 import { buildKeyterms } from '../lib/ledger/voiceKeyterms'
-import { MOVEMENT_TYPE_LABELS } from '../lib/ledger/constants'
+import { MOVEMENT_TYPE_LABELS, CURRENCY_LABELS } from '../lib/ledger/constants'
+import { formatInputNumber } from '../lib/formatters'
 
 export default function VoiceMovementPanel({
   data,
@@ -408,6 +409,12 @@ export default function VoiceMovementPanel({
   if (!draft) return null
 
   const typeLabel = MOVEMENT_TYPE_LABELS[draft.type] || draft.type
+  const currencyHint =
+    draft.amount_currency && draft.amount_currency !== 'VES'
+      ? CURRENCY_LABELS[draft.amount_currency]
+      : draft.amount_currency === 'VES'
+      ? 'Bs.'
+      : null
   const entityLabel =
     (debtModes && selectedDebt
       ? selectedDebt.creditor || selectedDebt.description
@@ -437,6 +444,12 @@ export default function VoiceMovementPanel({
         {entityLabel && (
           <span className="rounded-full bg-surface px-2 py-0.5 text-ink-muted">
             {entityLabel}
+          </span>
+        )}
+        {currencyHint && (
+          <span className="rounded-full bg-surface px-2 py-0.5 text-ink-muted">
+            {draft.amount ? `${formatInputNumber(draft.amount)} ` : ''}
+            {currencyHint}
           </span>
         )}
         {typeIsUnsure && (
@@ -563,6 +576,7 @@ export default function VoiceMovementPanel({
               account_id: draft.account_id,
               target_account_id: draft.target_account_id,
               amount: draft.amount,
+              amount_currency: draft.amount_currency,
               category_id: draft.category_id,
               method_id: draft.method_id,
               fee_amount: draft.fee_amount,

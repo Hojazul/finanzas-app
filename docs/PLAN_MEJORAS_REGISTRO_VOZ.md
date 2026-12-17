@@ -2,7 +2,7 @@
 
 Fecha: 2026-12-16
 Proyecto: Finanzas App (USDT, Bs. y $ BCV)
-Estado: fases 1–5 completadas (2026-12-17); pendiente solo la matriz manual en dispositivos.
+Estado: fases 1–6 completadas (2026-12-17); pendiente solo la matriz manual en dispositivos.
 Relación: complementa `docs/archive/PLAN_MEJORAS_FINANZAS.md` (ya completado), enfocándose solo en el registro por voz. Se implementa **después** de ese plan.
 
 ## Decisiones acordadas
@@ -339,6 +339,20 @@ Se ejecutan después de completar `docs/archive/PLAN_MEJORAS_FINANZAS.md`.
 - `VoiceMovementPanel.jsx`: selector entre "voz del navegador" y "voz precisa", micrófonos excluyentes, texto resultante al mismo campo editable y al mismo parser, nota de privacidad actualizada.
 - Pruebas: helper de vocabulario cubierto con `node:test`. La función serverless no se prueba en `npm test` (requiere red y clave); se valida en producción.
 - En local `npm run dev` no ejecuta `api/`; para probar la voz precisa hace falta `npx vercel dev`.
+
+### Fase 6: Cuenta por moneda y monto convertido
+
+> Completada el 2026-12-17. Resuelve que el formulario abriera en bolívares un gasto dictado en dólares BCV, y que "abonar" no se reconociera.
+
+- **Verbos en infinitivo**: `abonar`, `aportar`, `guardar`, `ahorrar`, `retirar`, `transferir`, `gastar`, `comprar`, `pagar`, `recibir`, `cobrar`, `cambiar` además de las formas conjugadas.
+- **"abonar" con meta** es aporte a ahorro. La deuda tiene prioridad: "abonar a la deuda de Juan" sigue siendo pago de deuda.
+- **`$ BCV` es una tasa, no una cuenta**: se paga siempre desde la cuenta en bolívares. Nunca se busca ni se crea una cuenta BCV.
+- **Deducción de cuenta por moneda**: si no se nombró la cuenta, se usa la única cuenta de esa moneda. Con varias candidatas no se adivina: se avisa "elige la cuenta".
+- **Nuevo `draft.amount_currency`**: la moneda en la que se dictó el monto, distinta de la moneda de la cuenta.
+- **`MovementForm`**: si `amount_currency` ≠ moneda del campo, convierte con la tasa (BCV o paralela) y muestra "Dijiste 30 $ BCV ≈ … al tipo de cambio actual".
+- **Badge de voz**: añade la moneda dictada ("Gasto · 30 $ BCV").
+- **`missing` sin duplicados** (la palabra `deuda` aparece una sola vez).
+- **Tests**: cuenta por moneda, BCV desde bolívares, aporte con "abonar", deuda con prioridad, deuda inexistente y dos cuentas en Bs. 17 tests en verde.
 
 ### Aporte con varios movimientos en una frase
 

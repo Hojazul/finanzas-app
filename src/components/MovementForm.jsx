@@ -106,6 +106,14 @@ export default function MovementForm({
     if (initial.account_id && activeAccounts.some((a) => a.id === initial.account_id)) {
       return initial.account_id
     }
+    // Moneda dicha al dictar: se usa como pista para elegir la cuenta.
+    // "$ BCV" es una tasa, así que se cobra/paga desde bolívares.
+    const hinted = initial.amount_currency || initial.currency || null
+    if (hinted) {
+      const hintedCurrency = hinted === 'USD_BCV' ? 'VES' : hinted
+      const same = activeAccounts.filter((a) => a.currency === hintedCurrency)
+      if (same.length === 1) return same[0].id
+    }
     if (mode === 'income') {
       return (
         activeAccounts.find((a) => a.currency === 'USDT')?.id ||
@@ -155,7 +163,36 @@ export default function MovementForm({
     }
     return ''
   })
-  const [amount, setAmount] = useState(() => amountToInput(initial.amount))
+  const [amount, setAmount] = useState(() => {
+    // Si el dictado trae una moneda distinta a la del campo de monto (por
+    // ejemplo "30 dólares BCV" pagados desde bolívares), se convierte para
+    // no guardar un número con la moneda equivocada.
+    const saidCurrency = initial.amount_currency || initial.currency || null
+    const rawAmount = Number(initial.amount)
+    if (saidCurrency && Number.isFinite(rawAmount) && rawAmount > 0) {
+      const accId =
+        initial.account_id && activeAccounts.some((a) => a.id === initial.account_id)
+          ? initial.account_id
+          : null
+      const acc = accId ? activeAccounts.find((a) => a.id === accId) : null
+      const isSavings =
+        mode === 'savings_deposit' || mode === 'savings_withdrawal'
+      const fieldCurrency = isSavings ? goal?.currency : acc?.currency
+      if (fieldCurrency && saidCurrency !== fieldCurrency) {
+        const converted = convertCurrency(
+          rawAmount,
+          saidCurrency,
+          fieldCurrency,
+          Number(rate) > 0 ? Number(rate) : 1,
+          Number(bcvRate) > 0 ? Number(bcvRate) : Number(rate) || 1
+        )
+        if (Number.isFinite(converted) && converted > 0) {
+          return amountToInput(round4(converted))
+        }
+      }
+    }
+    return amountToInput(initial.amount)
+  })
   const [categoryId, setCategoryId] = useState(initial.category_id || '')
   const [date, setDate] = useState(initial.date || todayISO())
   const [note, setNote] = useState(initial.note || '')
@@ -671,6 +708,14 @@ export default function MovementForm({
     ? goal?.currency || 'USDT'
     : accountCurrency
 
+  // Si el dictado trae una moneda distinta a la de la cuenta, se muestra una
+  // referencia ("≈ 30 $ BCV") para que el monto convertido no confunda.
+  const saidCurrency = initial.amount_currency || null
+  const amountConversionNote =
+    saidCurrency && saidCurrency !== amountCurrency && Number(initial.amount) > 0
+      ? { from: saidCurrency, value: Number(initial.amount) }
+      : null
+
   const getDefaultCalcCurrency = () => {
     let preferred = null
     if (
@@ -905,6 +950,17 @@ export default function MovementForm({
             className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
             autoFocus
           />
+          {amountConversionNote && (
+            <p className="mt-1 text-[11px] text-ink-subtle">
+              Dijiste{' '}
+              <strong className="text-ink">
+                {formatInputNumber(amountConversionNote.value)}{' '}
+                {CURRENCY_LABELS[amountConversionNote.from]}
+              </strong>{' '}
+              ≈ {formatCurrency(parseAmount(amount) || 0, amountCurrency)} al
+              tipo de cambio actual.
+            </p>
+          )}
         </div>
         {usesPaymentMethod && (
           <div className="min-w-0">
