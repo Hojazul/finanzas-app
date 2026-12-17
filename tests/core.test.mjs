@@ -14,6 +14,7 @@ const eng = await import('../src/lib/ledger/localEngine.js')
 const selectors = await import('../src/lib/ledger/selectors.js')
 const fees = await import('../src/lib/fees.js')
 const { parseVoiceCommand, normalizeSpeechText } = await import('../src/lib/ledger/voiceParser.js')
+const { buildKeyterms } = await import('../src/lib/ledger/voiceKeyterms.js')
 const { LOCAL_KEY_V2 } = await import('../src/lib/ledger/constants.js')
 const privacy = await import('../src/lib/privacy.js')
 
@@ -438,6 +439,39 @@ test('voz: "me pagaron" con deuda en contexto es cobro/abono', () => {
     debts: [],
   })
   assert.equal(ingreso.draft.type, 'income')
+})
+
+test('voz: vocabulario para transcripción en la nube', () => {
+  const terms = buildKeyterms({
+    accounts: [{ name: 'Binance (USDT)' }, { name: 'Banco Banesco' }],
+    savings_goals: [{ name: 'Laptop' }],
+    debts: [{ creditor: 'Juan' }, { creditor: 'María' }],
+    payment_methods: [{ name: 'Pago Móvil' }],
+  })
+
+  assert.ok(Array.isArray(terms))
+  assert.ok(terms.includes('USDT'))
+  assert.ok(terms.includes('BCV'))
+  assert.ok(terms.includes('Binance (USDT)'))
+  assert.ok(terms.includes('Laptop'))
+  assert.ok(terms.includes('Juan'))
+  assert.ok(terms.includes('María'))
+
+  // Sin duplicados (ignorando mayúsculas) y con tope de 40.
+  const lower = terms.map((t) => t.toLowerCase())
+  assert.equal(new Set(lower).size, lower.length)
+  assert.ok(terms.length <= 40)
+
+  // Tolera datos vacíos o incompletos.
+  const vacio = buildKeyterms()
+  assert.ok(vacio.length > 0)
+  assert.ok(vacio.every((t) => typeof t === 'string' && t.length > 0))
+
+  const sucios = buildKeyterms({
+    accounts: [{ name: '   ' }, { name: null }, {}],
+    debts: [{ creditor: 'x'.repeat(60) }],
+  })
+  assert.ok(sucios.every((t) => t.trim() === t && t.length <= 40))
 })
 
 test('categorías: crear, editar y evitar duplicados', () => {

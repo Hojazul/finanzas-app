@@ -12,7 +12,9 @@ import {
 } from 'lucide-react'
 import MovementForm from './MovementForm'
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition'
+import { useCloudRecorder } from '../hooks/useCloudRecorder'
 import { parseVoiceCommand } from '../lib/ledger/voiceParser'
+import { buildKeyterms } from '../lib/ledger/voiceKeyterms'
 import { MOVEMENT_TYPE_LABELS } from '../lib/ledger/constants'
 
 export default function VoiceMovementPanel({
@@ -32,6 +34,7 @@ export default function VoiceMovementPanel({
   const [offline, setOffline] = useState(
     () => typeof navigator !== 'undefined' && navigator.onLine === false
   )
+  const [useCloud, setUseCloud] = useState(false)
   const draftKeyRef = useRef(0)
   const textRef = useRef(null)
 
@@ -74,6 +77,12 @@ export default function VoiceMovementPanel({
   }
 
   const speech = useSpeechRecognition()
+  const cloud = useCloudRecorder()
+
+  // El texto que llega de la nube se convierte en el comando editable.
+  useEffect(() => {
+    if (cloud.transcript) setText(cloud.transcript)
+  }, [cloud.transcript])
 
   // La transcripción confirmada alimenta el campo editable; ya no se
   // interpreta automáticamente al terminar de hablar.
@@ -94,17 +103,41 @@ export default function VoiceMovementPanel({
 
   const handleClear = () => {
     speech.reset()
+    cloud.reset()
     setText('')
     setParseError('')
   }
 
   const backToInput = () => {
     speech.reset()
+    cloud.reset()
     setStep('input')
     setParsed(null)
     setParseError('')
     setSelectedDebtId('')
     setSelectedGoalId('')
+  }
+
+  // Vocabulario para Deepgram: términos del dominio + nombres reales del
+  // usuario (cuentas, metas, deudas, métodos) para que priorice esas palabras.
+  const keyterms = buildKeyterms(data)
+
+  const cloudActive = useCloud
+  const toggleCloud = () => {
+    if (cloud.busy) return
+    // Los dos micrófonos son excluyentes.
+    if (speech.listening) speech.stop()
+    setUseCloud((v) => !v)
+    cloud.reset()
+  }
+
+  const handleCloudMic = async () => {
+    if (cloud.recording) {
+      cloud.stop()
+      return
+    }
+    if (cloud.busy) return
+    await cloud.start({ keyterms })
   }
 
   const draft = parsed?.draft
@@ -147,34 +180,71 @@ export default function VoiceMovementPanel({
 
   if (step === 'input') {
     const canStart = speech.supported && speech.secureContext
+    const cloudReady = cloud.supported
     return (
       <div className="space-y-3.5">
         <div className="flex flex-col items-center gap-2.5 rounded-2xl border border-border bg-surface-subtle/50 p-4 text-center">
-          <button
-            type="button"
-            disabled={!canStart || speech.starting}
-            onClick={() => (speech.listening ? speech.stop() : speech.start())}
-            className={`flex h-14 w-14 items-center justify-center rounded-full transition ${
-              speech.listening
-                ? 'animate-pulse bg-negative text-white'
-                : 'bg-accent text-accent-ink hover:bg-accent-hover'
-            } disabled:cursor-not-allowed disabled:opacity-40`}
-            aria-label={
-              speech.starting
-                ? 'Iniciando micrófono'
-                : speech.listening
-                ? 'Detener grabación'
-                : 'Grabar voz'
-            }
-          >
-            {speech.listening ? (
-              <MicOff className="h-5 w-5" />
-            ) : (
-              <Mic className="h-5 w-5" />
-            )}
-          </button>
+          {cloudActive ? (
+            <button
+              type="button"
+              disabled={!cloudReady || cloud.uploading}
+              onClick={handleCloudMic}
+              className={`flex h-14 w-14 items-center justify-center rounded-full transition ${
+                cloud.recording
+                  ? 'animate-pulse bg-negative text-white'
+                  : 'bg-accent text-accent-ink hover:bg-accent-hover'
+              } disabled:cursor-not-allowed disabled:opacity-40`}
+              aria-label={
+                cloud.recording
+                  ? 'Detener grabación'
+                  : cloud.uploading
+                  ? 'Transcribiendo'
+                  : 'Grabar voz precisa'
+              }
+            >
+              {cloud.recording ? (
+                <MicOff className="h-5 w-5" />
+              ) : (
+                <Mic className="h-5 w-5" />
+              )}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!canStart || speech.starting}
+              onClick={() => (speech.listening ? speech.stop() : speech.start())}
+              className={`flex h-14 w-14 items-center justify-center rounded-full transition ${
+                speech.listening
+                  ? 'animate-pulse bg-negative text-white'
+                  : 'bg-accent text-accent-ink hover:bg-accent-hover'
+              } disabled:cursor-not-allowed disabled:opacity-40`}
+              aria-label={
+                speech.starting
+                  ? 'Iniciando micrófono'
+                  : speech.listening
+                  ? 'Detener grabación'
+                  : 'Grabar voz'
+              }
+            >
+              {speech.listening ? (
+                <MicOff className="h-5 w-5" />
+              ) : (
+                <Mic className="h-5 w-5" />
+              )}
+            </button>
+          )}
           <p className="text-xs font-medium text-ink">
-            {speech.starting
+            {cloudActive
+              ? cloud.recording
+                ? `Grabando… ${cloud.seconds}s de ${cloud.maxSeconds}s`
+                : cloud.uploading
+                ? 'Transcribiendo…'
+                : !cloudReady
+                ? 'Este navegador no puede grabar. Usa el micrófono del navegador.'
+                : hasText
+                ? 'Toca el micrófono y sigue dictando'
+                : 'Toca y dicta; transcribe con voz precisa'
+              : speech.starting
               ? 'Iniciando micrófono…'
               : speech.listening
               ? 'Escuchando… habla ahora'
@@ -190,14 +260,24 @@ export default function VoiceMovementPanel({
             Habla o escribe; nunca se guarda sin tu confirmación.
           </p>
           <p className="max-w-xs text-[10px] leading-snug text-ink-subtle">
-            El audio lo procesa el servicio de voz de tu navegador; la app no
-            guarda grabaciones.
+            {cloudActive
+              ? 'El audio se envía a un servicio de transcripción para convertirlo en texto. La app no guarda grabaciones.'
+              : 'El audio lo procesa el servicio de voz de tu navegador; la app no guarda grabaciones.'}
           </p>
+          <button
+            type="button"
+            onClick={toggleCloud}
+            disabled={cloud.busy || speech.listening}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 text-[10px] font-medium text-ink-muted transition hover:bg-surface-subtle hover:text-ink disabled:opacity-40"
+          >
+            <Sparkles className="h-3 w-3" />
+            {cloudActive ? 'Usar voz del navegador' : 'Usar voz precisa'}
+          </button>
         </div>
 
-        {speech.error && (
+        {(cloudActive ? cloud.error : speech.error) && (
           <p className="rounded-xl bg-negative-soft px-3 py-2 text-xs font-medium text-negative">
-            {speech.error}
+            {cloudActive ? cloud.error : speech.error}
           </p>
         )}
 
@@ -226,13 +306,26 @@ export default function VoiceMovementPanel({
             className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
           />
           <p className="mt-1 text-[11px] text-ink-subtle">
-            Transcripción en vivo:{' '}
-            {[speech.transcript, speech.interim].filter(Boolean).join(' ') || '—'}
+            {cloudActive ? (
+              cloud.recording
+                ? `Grabando… ${cloud.seconds}s de ${cloud.maxSeconds}s`
+                : cloud.uploading
+                ? 'Enviando audio para transcribir…'
+                : hasText
+                ? 'Texto listo para revisar e interpretar.'
+                : 'Graba y el texto aparecerá aquí.'
+            ) : (
+              <>
+                Transcripción en vivo:{' '}
+                {[speech.transcript, speech.interim].filter(Boolean).join(' ') ||
+                  '—'}
+              </>
+            )}
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
-          {speech.supported && !speech.listening && hasText && (
+          {!cloudActive && speech.supported && !speech.listening && hasText && (
             <button
               type="button"
               disabled={!canStart || speech.starting}
@@ -243,18 +336,20 @@ export default function VoiceMovementPanel({
               Seguir dictando
             </button>
           )}
-          {speech.error && (
+          {(cloudActive ? cloud.error : speech.error) && (
             <button
               type="button"
-              disabled={!canStart || speech.starting}
-              onClick={handleRetry}
+              disabled={
+                cloudActive ? !cloud.supported || cloud.busy : !canStart || speech.starting
+              }
+              onClick={cloudActive ? () => handleCloudMic() : handleRetry}
               className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-ink transition hover:bg-surface-subtle disabled:opacity-40"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               Reintentar
             </button>
           )}
-          {!speech.supported && (
+          {!speech.supported && !cloud.supported && (
             <button
               type="button"
               onClick={() => textRef.current?.focus()}

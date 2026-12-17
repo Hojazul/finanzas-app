@@ -2,7 +2,7 @@
 
 Fecha: 2026-12-16
 Proyecto: Finanzas App (USDT, Bs. y $ BCV)
-Estado: fases 1–4 completadas (2026-12-17); pendiente solo la matriz manual en dispositivos.
+Estado: fases 1–5 completadas (2026-12-17); pendiente solo la matriz manual en dispositivos.
 Relación: complementa `docs/archive/PLAN_MEJORAS_FINANZAS.md` (ya completado), enfocándose solo en el registro por voz. Se implementa **después** de ese plan.
 
 ## Decisiones acordadas
@@ -327,6 +327,18 @@ Se ejecutan después de completar `docs/archive/PLAN_MEJORAS_FINANZAS.md`.
 - **"Dólares" sin moneda**: se asume `$ BCV`; el aviso de ambigüedad solo queda si la frase menciona Binance/USDT.
 - **BCV hablado**: se reconocen `b c v`, `be ce ve`, `be ce uve` y `bese`.
 - **Nota del borrador**: ya no copia la transcripción completa; queda vacía (el texto dictado sigue visible arriba).
+
+### Fase 5: Voz precisa en la nube (Deepgram)
+
+> Completada el 2026-12-17. La voz del navegador queda como respaldo; se añade un modo "voz precisa" que graba con `MediaRecorder` y transcribe en el servidor.
+
+- `api/transcribe.js` (función serverless de Vercel): recibe el audio por POST, lo envía a Deepgram (`nova-3`, `language=es-419`, `smart_format`) y devuelve solo el texto. La clave `DEEPGRAM_API_KEY` vive en variables de entorno de Vercel y nunca llega al navegador.
+- Protecciones: solo POST, mismo origen, máximo 5 MB y 60 s de grabación, reintento sin `keyterm` si el modelo los rechaza, y mensajes claros para 401/402/429.
+- `src/hooks/useCloudRecorder.js`: graba con `MediaRecorder` (corte automático a 60 s), sube el audio y expone `recording`/`uploading`/`error`.
+- `src/lib/ledger/voiceKeyterms.js`: arma el vocabulario (USDT, BCV, Pago Móvil, Binance Pay, nombres de cuentas/metas/deudas/métodos) que se envía como `keyterm`.
+- `VoiceMovementPanel.jsx`: selector entre "voz del navegador" y "voz precisa", micrófonos excluyentes, texto resultante al mismo campo editable y al mismo parser, nota de privacidad actualizada.
+- Pruebas: helper de vocabulario cubierto con `node:test`. La función serverless no se prueba en `npm test` (requiere red y clave); se valida en producción.
+- En local `npm run dev` no ejecuta `api/`; para probar la voz precisa hace falta `npx vercel dev`.
 
 ### Aporte con varios movimientos en una frase
 
