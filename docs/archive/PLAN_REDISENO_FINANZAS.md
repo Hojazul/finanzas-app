@@ -1,7 +1,7 @@
 # Plan de rediseño — Finanzas App (USDT / VES / $ BCV)
 
-> Estado: **rediseño implementado en código (fases 0–7)**. Pendiente ejecutar `docs/MIGRACION_BD_REDISENO.sql` en Supabase producción y validar. Archivado el 2026-12-17.
-> Documento de cambios de base de datos: [`docs/MIGRACION_BD_REDISENO.sql`](../MIGRACION_BD_REDISENO.sql).
+> Estado: **completado (fases 0–7)**. Migración aplicada en Supabase producción. Archivado el 2026-12-17.
+> Documento de cambios de base de datos: [`docs/archive/MIGRACION_BD_REDISENO.sql`](./MIGRACION_BD_REDISENO.sql).
 > Objetivo: pasar de una app que "funciona" a un gestor de finanzas consistente, auditable, multi-moneda y con comisiones reales.
 
 ---
@@ -409,11 +409,11 @@ Marca cada tarea al ejecutarla. El orden está pensado para reducir riesgo y man
 - [ ] Confirmar que `supabase_migration_account_links.sql` ya está aplicado en Supabase (o el SQL de migración lo garantiza con `add column if not exists`).
 - [ ] Respaldar la base de datos de Supabase (backup lógico/descarga) y exportar datos locales del navegador si se usan.
 - [ ] Definir ventana de mantenimiento corta: la migración SQL y el despliegue del frontend nuevo deben ir juntos (el frontend viejo no entiende el esquema nuevo).
-- [ ] Revisar el SQL `docs/MIGRACION_BD_REDISENO.sql` completo y probarlo primero en un proyecto Supabase de staging/desarrollo si existe.
+- [ ] Revisar el SQL `docs/archive/MIGRACION_BD_REDISENO.sql` completo y probarlo primero en un proyecto Supabase de staging/desarrollo si existe.
 
 **Criterio de salida:** backup verificado y decisión de fecha de corte.
 
-### Fase 1 — Base de datos y RPC (ejecutar `docs/MIGRACION_BD_REDISENO.sql`)
+### Fase 1 — Base de datos y RPC (ejecutar `docs/archive/MIGRACION_BD_REDISENO.sql`)
 
 - [ ] Ejecutar el script SQL en el SQL Editor de Supabase (rol owner/postgres). Es una transacción única; si falla, hace rollback completo.
 - [ ] Ejecutar las consultas de validación incluidas al final del SQL:
@@ -576,7 +576,7 @@ Marca cada tarea al ejecutarla. El orden está pensado para reducir riesgo y man
 ## 8. Corte, migración y rollback
 
 1. **Antes:** backup de Supabase + export local + rama git. Confirmar staging si existe.
-2. **Corte:** ejecutar `docs/MIGRACION_BD_REDISENO.sql` (transacción única). Inmediatamente desplegar frontend nuevo (mismo esquema; el frontend viejo no funcionará porque se eliminaron columnas/tablas viejas).
+2. **Corte:** ejecutar `docs/archive/MIGRACION_BD_REDISENO.sql` (transacción única). Inmediatamente desplegar frontend nuevo (mismo esquema; el frontend viejo no funcionará porque se eliminaron columnas/tablas viejas).
 3. **Validación post-corte:** consultas de validación SQL + smoke test de RPCs + revisar Dashboard con datos reales.
 4. **Rollback:**
    - Si el SQL falla: rollback automático de la transacción; no queda nada a medias.

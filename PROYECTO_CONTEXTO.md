@@ -12,7 +12,7 @@ Incluye cuentas, movimientos, transferencias/cambios, deudas por pagar y por cob
 
 ## 3. Arquitectura y Archivos Clave
 - `docs/archive/PLAN_REDISENO_FINANZAS.md`: plan detallado del rediseño y fases.
-- `docs/MIGRACION_BD_REDISENO.sql`: migración transaccional de BD legacy al nuevo esquema (backup en `_backup_finanzas`, datos, RPCs, RLS, validaciones).
+- `docs/archive/MIGRACION_BD_REDISENO.sql`: migración transaccional de BD legacy al nuevo esquema (backup en `_backup_finanzas`, datos, RPCs, RLS, validaciones).
 - `docs/archive/FIX_CATEGORIAS_DUPLICADAS.sql`: deduplicación de categorías existentes + índice único (`user_id`, `type`, nombre normalizado).
 - `supabase_schema.sql`: esquema consolidado para instalación nueva/staging.
 - `src/App.jsx`: layout, navegación, tasas y orquestación; el estado financiero vive en `useFinanceData`.
@@ -43,6 +43,6 @@ Tablas activas: `accounts`, `categories`, `payment_methods`, `movements`, `movem
 
 ## 5. Estado Actual
 - Código del rediseño implementado y compilando (`npm run build`).
-- Pruebas locales en verde (`npm test`: 5/5).
-- **Pendiente en Supabase de producción:** ejecutar `docs/MIGRACION_BD_REDISENO.sql` en SQL Editor y correr las consultas de validación; el backup está en `backup_finanzas.sql`. Hasta ejecutar la migración, la app en modo nube no encontrará las tablas nuevas (el modo local sí funciona).
+- Pruebas locales en verde (`npm test`: 12/12).
+- Migración de BD aplicada en Supabase de producción (documento archivado en `docs/archive/MIGRACION_BD_REDISENO.sql`).
 - El backup local `backup_finanzas.sql` contiene datos reales: está ignorado por git y no debe compartirse.

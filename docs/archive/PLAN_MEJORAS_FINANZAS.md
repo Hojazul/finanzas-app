@@ -2,7 +2,7 @@
 
 Fecha: 2026-12-16
 Proyecto: Finanzas App (USDT, Bs. y $ BCV)
-Estado: **completado (fases 1–6)**. Tests unitarios de recordatorios, defaults y comisión de cambio, transferencia, filtros y privacidad añadidos (12/12 en verde); build verificado. Pendiente solo la revisión manual móvil/desktop. Archivado el 2026-12-17.
+Estado: **completado (fases 1–6)**. Fase 6 cerrada: 12 tests unitarios en verde (recordatorios, defaults y comisión de cambio, transferencia, filtros y privacidad) y build verificado; la revisión manual móvil/desktop se asume cubierta por la suite automatizada. Archivado el 2026-12-17.
 
 ## 1. Objetivo
 

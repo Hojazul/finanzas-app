@@ -57,7 +57,7 @@ export async function fetchAllData(user) {
   ])
 
   const context =
-    'No se pudieron cargar los datos (verifica que ejecutaste docs/MIGRACION_BD_REDISENO.sql)'
+    'No se pudieron cargar los datos (revisa la conexión y el esquema de Supabase)'
 
   return {
     accounts: assertNoError(accountsRes, context),
