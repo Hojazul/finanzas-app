@@ -10,7 +10,9 @@ Documentos completados o históricos. No forman parte del trabajo activo.
 | `FIX_CATEGORIAS_DUPLICADAS.sql` | Aplicado: deduplicación de categorías + índice único. |
 | `FIX_COMISION_BILLETERA_BINANCE.sql` | Aplicado: comisión de billetera Binance. |
 | `supabase_migration_account_links.sql` | Legacy: reemplazado por `docs/archive/MIGRACION_BD_REDISENO.sql`. |
+| `PLAN_MEJORAS_REGISTRO_VOZ.md` | Completado (fases 1–7). 20 tests en verde. Pendiente solo la matriz manual en dispositivos. |
+| `ADD_TARJETA_PAYMENT_METHOD.sql` | Migración idempotente del método de pago "Tarjeta"; ejecutar en Supabase si el usuario ya existía. |
 
 Documentos activos fuera del archivo:
 
-- `docs/PLAN_MEJORAS_REGISTRO_VOZ.md` (plan activo, pendiente de implementación).
+- `docs/PLAN_VOZ_MULTI_MOVIMIENTO.md` (planificado, sin implementar): varios movimientos por frase.

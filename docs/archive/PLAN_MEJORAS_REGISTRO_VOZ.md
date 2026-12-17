@@ -2,7 +2,7 @@
 
 Fecha: 2026-12-16
 Proyecto: Finanzas App (USDT, Bs. y $ BCV)
-Estado: fases 1–7 completadas (2026-12-17); pendiente solo la matriz manual en dispositivos.
+Estado: archivado (2026-12-17). Fases 1–7 completadas; pendiente solo la matriz manual en dispositivos.
 Relación: complementa `docs/archive/PLAN_MEJORAS_FINANZAS.md` (ya completado), enfocándose solo en el registro por voz. Se implementa **después** de ese plan.
 
 ## Decisiones acordadas
@@ -279,7 +279,7 @@ Ampliar `voiceParser.js` sin volverlo frágil:
 - `src/lib/ledger/constants.js` (idioma por defecto o etiquetas)
 - `tests/core.test.mjs`
 - Posibles helpers puros extraídos del hook para poder probarlos con `node:test`
-- `docs/PLAN_MEJORAS_REGISTRO_VOZ.md`
+- `docs/archive/PLAN_MEJORAS_REGISTRO_VOZ.md`
 
 No se modifica `src/components/SettingsModal.jsx` en esta iteración (idioma como constante).
 
