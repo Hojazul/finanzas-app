@@ -2,7 +2,7 @@
 
 Fecha: 2026-12-16
 Proyecto: Finanzas App (USDT, Bs. y $ BCV)
-Estado: aprobado, pendiente de implementación
+Estado: fase 1 completada (2026-12-17); fases 2–4 pendientes.
 Relación: complementa `docs/archive/PLAN_MEJORAS_FINANZAS.md` (ya completado), enfocándose solo en el registro por voz. Se implementa **después** de ese plan.
 
 ## Decisiones acordadas
@@ -288,6 +288,8 @@ No se modifica `src/components/SettingsModal.jsx` en esta iteración (idioma com
 Se ejecutan después de completar `docs/archive/PLAN_MEJORAS_FINANZAS.md`.
 
 ### Fase 1: Hook de voz robusto
+
+> Completada el 2026-12-17 en `src/hooks/useSpeechRecognition.js`: estados de sesión, doble inicio protegido, eventos tardíos ignorados por id de sesión, `stop()` para pedir el final, `interim`/`alternatives` expuestos y sin interpretación automática. El panel sincroniza el campo editable con `transcript` y muestra el parcial.
 
 - Reestructurar estados: `idle`, `starting`, `listening`, `error`.
 - Proteger doble inicio.

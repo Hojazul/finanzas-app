@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Mic, MicOff, AlertTriangle } from 'lucide-react'
 import MovementForm from './MovementForm'
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition'
@@ -34,13 +34,13 @@ export default function VoiceMovementPanel({
     setStep('draft')
   }
 
-  const speech = useSpeechRecognition({
-    lang: 'es-VE',
-    onFinal: (finalText) => {
-      setText(finalText)
-      handleParse(finalText)
-    },
-  })
+  const speech = useSpeechRecognition({ lang: 'es-VE' })
+
+  // La transcripción confirmada alimenta el campo editable; ya no se
+  // interpreta automáticamente al terminar de hablar.
+  useEffect(() => {
+    if (speech.transcript) setText(speech.transcript)
+  }, [speech.transcript])
 
   const backToInput = () => {
     speech.reset()
@@ -95,14 +95,20 @@ export default function VoiceMovementPanel({
         <div className="flex flex-col items-center gap-2.5 rounded-2xl border border-border bg-surface-subtle/50 p-4 text-center">
           <button
             type="button"
-            disabled={!speech.supported}
+            disabled={!speech.supported || speech.starting}
             onClick={() => (speech.listening ? speech.stop() : speech.start())}
             className={`flex h-14 w-14 items-center justify-center rounded-full transition ${
               speech.listening
                 ? 'animate-pulse bg-negative text-white'
                 : 'bg-accent text-accent-ink hover:bg-accent-hover'
             } disabled:cursor-not-allowed disabled:opacity-40`}
-            aria-label={speech.listening ? 'Detener grabación' : 'Grabar voz'}
+            aria-label={
+              speech.starting
+                ? 'Iniciando micrófono'
+                : speech.listening
+                ? 'Detener grabación'
+                : 'Grabar voz'
+            }
           >
             {speech.listening ? (
               <MicOff className="h-5 w-5" />
@@ -111,7 +117,9 @@ export default function VoiceMovementPanel({
             )}
           </button>
           <p className="text-xs font-medium text-ink">
-            {speech.listening
+            {speech.starting
+              ? 'Iniciando micrófono…'
+              : speech.listening
               ? 'Escuchando… habla ahora'
               : speech.supported
               ? 'Toca el micrófono y dicta el movimiento'
@@ -139,7 +147,8 @@ export default function VoiceMovementPanel({
             className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
           />
           <p className="mt-1 text-[11px] text-ink-subtle">
-            Transcripción en vivo: {speech.transcript || '—'}
+            Transcripción en vivo:{' '}
+            {[speech.transcript, speech.interim].filter(Boolean).join(' ') || '—'}
           </p>
         </div>
 
