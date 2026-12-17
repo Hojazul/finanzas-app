@@ -24,6 +24,19 @@ function fresh() {
   return eng.loadLocalData()
 }
 
+/** ISO del día de la semana más reciente (1 = lunes … 7 = domingo). */
+function isoForWeekday(target) {
+  const base = new Date()
+  const todayDow = (base.getDay() + 6) % 7 + 1
+  const diff = (todayDow - target + 7) % 7
+  const d = new Date(base)
+  d.setDate(d.getDate() - diff)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
 test('fees: none, fixed, percent con mínimo', () => {
   const pay = { fee_type: 'none', fee_value: 0, min_fee: 0 }
   const wallet = { fee_type: 'fixed', fee_value: 0.06, min_fee: 0, currency: 'USDT' }
@@ -960,6 +973,28 @@ test('voz múltiple: nota con persona y motivo por segmento', () => {
   assert.notEqual(r.segments[0].draft.category_id, undefined)
 })
 
+test('voz múltiple: "en + motivo" también se guarda como nota', () => {
+  const s = fresh()
+  const state = eng.loadLocalData()
+  assert.ok(s)
+
+  const soloMotivo = parseVoiceCommands('Gasté 5 dólares BCV en un yogur ayer', state)
+  assert.equal(soloMotivo.segments[0].draft.note, 'yogur')
+
+  const conPersona = parseVoiceCommands(
+    'Gasté 5 dólares BCV en un yogur a Vivian con pago móvil',
+    state
+  )
+  assert.match(conPersona.segments[0].draft.note, /Vivian/i)
+  assert.match(conPersona.segments[0].draft.note, /yogur/i)
+  // El método de pago no debe colarse en la nota.
+  assert.doesNotMatch(conPersona.segments[0].draft.note, /pago movil/i)
+
+  // Si el motivo es exactamente la categoría detectada, no se duplica.
+  const conCategoria = parseVoiceCommands('Compré 30 dólares BCV en comida', state)
+  assert.equal(conCategoria.segments[0].draft.note, '')
+})
+
 test('voz múltiple: hereda el tipo cuando falta el verbo', () => {
   const s = fresh()
   const state = eng.loadLocalData()
@@ -975,4 +1010,88 @@ test('voz múltiple: hereda el tipo cuando falta el verbo', () => {
   // La segunda operación no repite el monto: se pide completarlo.
   assert.equal(r.segments[1].draft.amount, null)
   assert.ok(r.segments[1].missing.includes('monto'))
+})
+
+test('voz múltiple: "pago movil" y verbos sustantivados no son movimientos', () => {
+  const s = fresh()
+  const state = eng.loadLocalData()
+  assert.ok(s)
+
+  const casos = [
+    'Gasté 5 dólares pago móvil',
+    'Gasté 5 dólares con pago móvil',
+    'Recibí un pago de 50 USDT',
+    'Hice un abono de 30 USDT a Maritza',
+  ]
+  for (const frase of casos) {
+    const r = parseVoiceCommands(frase, state)
+    assert.equal(r.segments.length, 1, frase)
+  }
+
+  // "pago móvil" en medio de una frase con dos operaciones reales.
+  const dos = parseVoiceCommands(
+    'Pagué 10 dólares BCV con pago móvil y compré 20 dólares BCV en comida',
+    state
+  )
+  assert.equal(dos.segments.length, 2)
+  assert.deepEqual(
+    dos.segments.map((seg) => seg.draft.amount),
+    [10, 20]
+  )
+})
+
+test('voz múltiple: las fechas sueltas no crean movimientos vacíos', async () => {
+  const s = fresh()
+  const state = eng.loadLocalData()
+  assert.ok(s)
+
+  const casos = [
+    'Gasté 5 dólares BCV a Vivian por un yogur, ayer.',
+    'Ayer gasté 5 dólares BCV en un yogur',
+    'el lunes gasté 5 dólares BCV en comida',
+    'Gasté 5 dólares BCV en comida el lunes',
+  ]
+  for (const frase of casos) {
+    const r = parseVoiceCommands(frase, state)
+    assert.equal(r.segments.length, 1, frase)
+    assert.equal(r.segments[0].draft.amount, 5, frase)
+  }
+
+  // La fecha se aplica al movimiento, no a una tarjeta aparte.
+  const fmt = await import('../src/lib/formatters.js')
+  const ayer = parseVoiceCommands('Gasté 5 dólares BCV en un yogur, ayer.', state)
+  assert.notEqual(ayer.segments[0].draft.date, fmt.todayISO())
+
+  const diciembre = parseVoiceCommands('el 12 de diciembre gasté 5 dólares en comida', state)
+  assert.equal(diciembre.segments.length, 1)
+  assert.match(diciembre.segments[0].draft.date, /-12-12$/)
+})
+
+test('voz múltiple: los días de la semana se resuelven a su fecha', () => {
+  const s = fresh()
+  const state = eng.loadLocalData()
+  assert.ok(s)
+
+  const lunes = parseVoiceCommands('el lunes gasté 5 dólares BCV en comida', state)
+  assert.equal(lunes.segments.length, 1)
+  assert.equal(lunes.segments[0].draft.date, isoForWeekday(1))
+
+  // La fecha al final también aplica.
+  const alFinal = parseVoiceCommands('Gasté 5 dólares BCV en comida el lunes', state)
+  assert.equal(alFinal.segments[0].draft.date, isoForWeekday(1))
+
+  const pasado = parseVoiceCommands('el viernes pasado gasté 5 dólares BCV', state)
+  assert.equal(pasado.segments.length, 1)
+  assert.equal(pasado.segments[0].draft.date, isoForWeekday(5))
+
+  // Dos días distintos en la misma frase: cada uno con su fecha y sin texto
+  // sobrante pegado al movimiento anterior.
+  const dos = parseVoiceCommands(
+    'El lunes gasté 5 dólares BCV y el martes gasté 7 dólares BCV',
+    state
+  )
+  assert.equal(dos.segments.length, 2)
+  assert.equal(dos.segments[0].draft.date, isoForWeekday(1))
+  assert.equal(dos.segments[1].draft.date, isoForWeekday(2))
+  assert.doesNotMatch(dos.segments[0].transcript, /martes/)
 })

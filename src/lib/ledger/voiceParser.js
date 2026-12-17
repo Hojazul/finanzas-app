@@ -313,6 +313,30 @@ const STRONG_CONNECTORS = new Set(['tambien', 'ademas', 'aparte', 'luego', 'desp
 // Conectores que solo abren segmento delante de "a" (otra a Celina…).
 const ORDINAL_CONNECTORS = new Set(['otra', 'otro'])
 
+// Frases compuestas donde el verbo funciona como sustantivo propio:
+// "pago movil" es un método de pago, no una operación.
+const COMPOUND_VERB_PHRASES = [
+  ['pago', 'movil'],
+  ['pago', 'pay'],
+]
+
+// Artículos y preposiciones que convierten un verbo en sustantivo:
+// "el pago móvil", "con una compra", "de un abono".
+const NOMINAL_MARKERS = new Set([
+  'el',
+  'la',
+  'los',
+  'las',
+  'un',
+  'una',
+  'unos',
+  'unas',
+  'al',
+  'del',
+  'mi',
+  'mis',
+])
+
 const MAX_SEGMENTS = 8
 
 function hasLetter(token) {
@@ -357,10 +381,22 @@ function splitClauseByVerbs(clause) {
 
   const isNumberToken = (t) => isNumberishToken(t) || /^\d/.test(t)
 
+  // "pago movil" / "pago pay": es el método de pago, no un verbo.
+  const isCompoundVerb = (idx) =>
+    COMPOUND_VERB_PHRASES.some(([first, second]) =>
+      tokens[idx] === first && tokens[idx + 1] === second
+    )
+
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i]
     const next = tokens[i + 1]
     const prev = tokens[i - 1]
+
+    if (isCompoundVerb(i)) {
+      current.push(token, next)
+      i += 1
+      continue
+    }
 
     if (STRONG_CONNECTORS.has(token)) {
       // "un yogur y también 5$": no dejar la "y" pegada al trozo anterior.
@@ -386,11 +422,31 @@ function splitClauseByVerbs(clause) {
       current.length > 0 &&
       // "por un yogur", "por gasto hormiga": el "verbo" es parte de la nota.
       !['por', 'para', 'de', 'con', 'en', 'del'].includes(prev) &&
+      // "el pago móvil", "una compra de comida", "un abono a Maritza":
+      // el verbo es sustantivo, no abre una operación nueva.
+      !NOMINAL_MARKERS.has(prev) &&
       // "5 y 10 dólares" es un solo movimiento: no cortar pegado a un número.
       !isNumberToken(prev)
     ) {
+      // "gasté 5 y el martes gasté 7": la fecha que precede al verbo pertenece
+      // al movimiento nuevo, no al anterior.
+      let cut = current.length
+      while (cut > 0) {
+        const t = current[cut - 1]
+        const clean = cleanNoteWord(t)
+        if (TEMPORAL_WORDS.has(clean) || (TEMPORAL_FILLERS.has(clean) && clean !== 'y')) {
+          cut -= 1
+          continue
+        }
+        break
+      }
+      const carriesTemporal =
+        cut < current.length && cut > 0 && (current[cut - 1] === 'y' || current[cut - 1] === 'e')
+      const carried = carriesTemporal ? current.slice(cut) : []
+      if (carriesTemporal) current = current.slice(0, cut - 1)
+
       flush()
-      current = [token]
+      current = [...carried, token]
       continue
     }
 
@@ -413,6 +469,89 @@ function mergeShortPieces(pieces) {
     out.push(piece)
   }
   return out
+}
+
+const WEEKDAYS = new Set([
+  'lunes',
+  'martes',
+  'miercoles',
+  'jueves',
+  'viernes',
+  'sabado',
+  'domingo',
+])
+
+const MONTH_NAMES = [
+  'enero',
+  'febrero',
+  'marzo',
+  'abril',
+  'mayo',
+  'junio',
+  'julio',
+  'agosto',
+  'septiembre',
+  'setiembre',
+  'octubre',
+  'noviembre',
+  'diciembre',
+]
+
+const TEMPORAL_WORDS = new Set([
+  'ayer',
+  'hoy',
+  'anteayer',
+  'manana',
+  'hace',
+  'dia',
+  'dias',
+  'pasado',
+  'anterior',
+  ...WEEKDAYS,
+  ...MONTH_NAMES,
+])
+
+const TEMPORAL_FILLERS = new Set(['el', 'la', 'los', 'las', 'de', 'del', 'y', 'a', 'en'])
+
+/**
+ * ¿El trozo es solo una fecha ("ayer", "el lunes", "el 12 de diciembre")?
+ * Sirve para no convertirlo en una tarjeta vacía: se fusiona con la operación
+ * vecina para que la fecha se aplique al movimiento correcto.
+ */
+function isTemporalFragment(piece) {
+  const tokens = piece.split(/\s+/).filter(Boolean)
+  if (!tokens.length) return true
+  if (tokens.some((t) => ACTION_VERBS.has(t))) return false
+
+  const leftover = tokens.filter((token) => {
+    const clean = cleanNoteWord(token)
+    if (!clean) return false
+    if (TEMPORAL_WORDS.has(clean)) return false
+    if (TEMPORAL_FILLERS.has(clean)) return false
+    // "12/12", "12-12-2026", "12"
+    if (/^[\d/-]+$/.test(clean)) return false
+    return true
+  })
+  return leftover.length === 0
+}
+
+/**
+ * Une los trozos que solo aportan fecha con la operación siguiente (fecha al
+ * inicio) o con la anterior (fecha al final).
+ */
+function mergeTemporalPieces(pieces) {
+  const out = [...pieces]
+  for (let i = 0; i < out.length; i += 1) {
+    if (!isTemporalFragment(out[i])) continue
+    if (i + 1 < out.length) {
+      out[i + 1] = `${out[i]} ${out[i + 1]}`.trim()
+      out[i] = ''
+    } else if (i > 0) {
+      out[i - 1] = `${out[i - 1]} ${out[i]}`.trim()
+      out[i] = ''
+    }
+  }
+  return out.filter(Boolean)
 }
 
 function clampSegments(pieces) {
@@ -449,10 +588,24 @@ function cleanNoteWord(word) {
 /**
  * Nota corta del segmento, para no perder el contexto que se dictó:
  * "5$ a Vivian por un yogur" → "Vivian · yogur".
+ *
+ * La persona y el motivo se buscan por separado, así el orden no importa:
+ * "5$ en un yogur a Vivian" y "5$ a Vivian por un yogur" dan la misma nota.
  */
 function extractSegmentNote(piece, draft, data = {}) {
   const tokens = piece.split(/\s+/).filter(Boolean)
   const parts = []
+
+  const isStopToken = (token) => {
+    if (!token) return true
+    if (STRONG_CONNECTORS.has(token)) return true
+    if (TEMPORAL_WORDS.has(token)) return true
+    // El método de pago se dicta con "con": no es parte del motivo.
+    if (token === 'con') return true
+    // "a" introduce a la persona, que se extrae por separado.
+    if (token === 'a') return true
+    return false
+  }
 
   // Persona/lugar tras "a" cuando no corresponde a una deuda, apartado ni cuenta.
   const hasEntity = Boolean(draft.debt_id || draft.savings_goal_id)
@@ -484,13 +637,37 @@ function extractSegmentNote(piece, draft, data = {}) {
     }
   }
 
-  const stopIdx = tokens.findIndex((t) => t === 'por' || t === 'para')
-  if (stopIdx >= 0) {
-    const rest = tokens
-      .slice(stopIdx + 1)
-      .map(cleanNoteWord)
-      .filter((t) => t && !isNumberishToken(t) && !/^\d/.test(t) && !NOTE_STOPWORDS.has(t))
-    if (rest.length) parts.push(rest.join(' '))
+  // Motivo: "en un yogur", "por un yogur", "para el almuerzo".
+  const reasonIdx = tokens.findIndex((t) => t === 'por' || t === 'para' || t === 'en')
+  if (reasonIdx >= 0) {
+    const reason = []
+    for (let i = reasonIdx + 1; i < tokens.length; i += 1) {
+      const raw = tokens[i]
+      // "por gasto hormiga": un verbo puede ser sustantivo al inicio del
+      // motivo, pero no en medio ("... por la compra" ya quedó cubierto).
+      if (ACTION_VERBS.has(raw) && reason.length > 0) break
+      if (isStopToken(raw)) break
+      const clean = cleanNoteWord(raw)
+      // Artículos y preposiciones internas ("en el almuerzo") sí forman parte
+      // del motivo, pero un número suelto ("en 1 yogur") no aporta.
+      if (!clean) continue
+      if (/^\d+$/.test(clean)) continue
+      reason.push(clean)
+    }
+    const text = reason
+      .filter(Boolean)
+      // "en transporte el lunes": el artículo que precede a la fecha sobra.
+      .filter((t, i, arr) => !(i === arr.length - 1 && NOTE_STOPWORDS.has(t)))
+      .join(' ')
+      .trim()
+    // Si el motivo coincide con la categoría ya detectada no aporta nada.
+    const matchedCategory = (data.categories || []).find(
+      (c) => c.id === draft.category_id
+    )
+    const sameAsCategory =
+      matchedCategory &&
+      normalizeText(matchedCategory.name).split(/\s+/).includes(normalizeText(text))
+    if (text && !sameAsCategory) parts.push(text)
   }
 
   const note = parts.filter(Boolean).join(' · ').replace(/\s+/g, ' ').trim()
@@ -517,7 +694,7 @@ export function parseVoiceCommands(rawText, data = {}) {
   for (const clause of splitClauses(numbered)) {
     pieces.push(...splitClauseByVerbs(clause))
   }
-  const merged = mergeShortPieces(pieces)
+  const merged = mergeTemporalPieces(mergeShortPieces(pieces))
   const { pieces: limited, overflow } = clampSegments(merged)
 
   const warnings = []
@@ -671,6 +848,20 @@ function dateFromText(text) {
   if (/\bmanana\b/.test(text)) return shift(1)
   const hace = text.match(/\bhace\s+(\d+)\s+dias?\b/)
   if (hace) return shift(-Number(hace[1]))
+
+  // "el lunes", "el viernes pasado": día más reciente (incluye hoy si coincide).
+  const weekdayMatch = text.match(
+    new RegExp(`\\b(${[...WEEKDAYS].join('|')})\\b(?:\\s+(?:pasado|anterior))?`)
+  )
+  if (weekdayMatch) {
+    const target = [...WEEKDAYS].indexOf(weekdayMatch[1])
+    if (target >= 0) {
+      // getDay(): 0 = domingo; se reordena a 0 = lunes.
+      const todayDow = (base.getDay() + 6) % 7
+      const diff = (todayDow - target + 7) % 7
+      return shift(-diff)
+    }
+  }
 
   // "12 de diciembre" / "12 de diciembre de 2025"
   const mesNum = new RegExp(
