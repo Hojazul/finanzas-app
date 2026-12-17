@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -33,6 +33,57 @@ const APP_VERSION = readPkgVersion()
 const APP_COMMIT = readCommitHash()
 const APP_BUILT_AT = new Date().toISOString()
 
+/**
+ * Ejecuta la función serverless `api/transcribe.js` durante `vite dev`.
+ *
+ * En Vercel la ruta `/api/transcribe` la sirve la plataforma; Vite no, así que
+ * en local respondería con el `index.html` del SPA. Este middleware reutiliza
+ * el mismo handler (req/res de Node son compatibles) y carga la clave desde
+ * `.env`. Solo aplica en desarrollo: no se incluye en el build.
+ */
+function devTranscribeApi() {
+  return {
+    name: 'dev-transcribe-api',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const url = String(req.url || '')
+        if (!url.startsWith('/api/transcribe')) return next()
+
+        if (req.method !== 'POST') {
+          res.statusCode = 405
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify({ error: 'Método no permitido.' }))
+          return
+        }
+
+        // La clave vive en .env (sin prefijo VITE_, para no exponerla al cliente).
+        if (!process.env.DEEPGRAM_API_KEY) {
+          const env = loadEnv(server.config.mode, process.cwd(), '')
+          if (env.DEEPGRAM_API_KEY) process.env.DEEPGRAM_API_KEY = env.DEEPGRAM_API_KEY
+        }
+
+        try {
+          const mod = await server.ssrLoadModule('/api/transcribe.js')
+          const handler = mod.default
+          if (typeof handler !== 'function') throw new Error('handler no encontrado')
+          await handler(req, res)
+        } catch (err) {
+          if (!res.writableEnded) {
+            res.statusCode = 500
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(
+              JSON.stringify({
+                error: `No se pudo ejecutar la API local de transcripción: ${err?.message || err}`,
+              })
+            )
+          }
+        }
+      })
+    },
+  }
+}
+
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
@@ -40,6 +91,7 @@ export default defineConfig({
     __APP_BUILT_AT__: JSON.stringify(APP_BUILT_AT),
   },
   plugins: [
+    devTranscribeApi(),
     react(),
     tailwindcss(),
     VitePWA({

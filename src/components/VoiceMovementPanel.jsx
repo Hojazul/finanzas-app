@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Mic,
   MicOff,
@@ -9,6 +9,7 @@ import {
   Play,
   Keyboard,
   Sparkles,
+  Check,
 } from 'lucide-react'
 import MovementForm from './MovementForm'
 import VoiceBatchReview from './VoiceBatchReview'
@@ -145,6 +146,7 @@ export default function VoiceMovementPanel({
   const keyterms = buildKeyterms(data)
 
   const cloudActive = useCloud
+  const isRecording = cloudActive ? cloud.recording : speech.listening
   const toggleCloud = () => {
     if (cloud.busy) return
     // Los dos micrófonos son excluyentes.
@@ -169,6 +171,108 @@ export default function VoiceMovementPanel({
     }
     if (cloud.busy) return
     await cloud.start({ keyterms })
+  }
+
+  // --- Descarte de la grabación en curso ------------------------------------
+  // Al tocar el micrófono se envía, así que hace falta una salida explícita
+  // para cuando el dictado salió mal.
+  const discardRecording = useCallback(() => {
+    if (cloudActive) cloud.reset()
+    else speech.reset()
+    setDiscardConfirm(false)
+  }, [cloudActive, cloud, speech])
+
+  const [discardConfirm, setDiscardConfirm] = useState(false)
+  const [holdActive, setHoldActive] = useState(false)
+  const [holdProgress, setHoldProgress] = useState(0)
+  // Evita que el click generado tras el gesto táctil vuelva a iniciar la grabación.
+  const pointerHoldRef = useRef(false)
+
+  // Escape también descarta mientras se graba.
+  useEffect(() => {
+    if (!isRecording) {
+      setDiscardConfirm(false)
+      return undefined
+    }
+    const onKey = (e) => {
+      if (e.key === 'Escape') discardRecording()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isRecording, discardRecording])
+
+  // --- Gesto móvil: mantener pulsado para grabar, deslizar arriba cancela ---
+  const HOLD_THRESHOLD = 80 // px de desplazamiento vertical para cancelar
+  const pointerState = useRef({ active: false, startY: 0, cancelled: false, started: 0 })
+
+  const startHold = async (e) => {
+    if (cloud.busy) return
+    pointerState.current = {
+      active: true,
+      startY: e.clientY,
+      cancelled: false,
+      started: Date.now(),
+      pointerId: e.pointerId,
+    }
+    setHoldActive(true)
+    setHoldProgress(0)
+    if (cloudActive) {
+      await cloud.start({ keyterms })
+    } else {
+      // "Seguir dictando": el audio nuevo se acumula sobre el texto existente.
+      await speech.start({ append: true, baseText: text })
+    }
+  }
+
+  const moveHold = (e) => {
+    if (!pointerState.current.active) return
+    const dy = pointerState.current.startY - e.clientY // arriba es positivo
+    const ratio = Math.min(1, Math.max(0, dy / HOLD_THRESHOLD))
+    setHoldProgress(ratio)
+    if (ratio >= 1) pointerState.current.cancelled = true
+  }
+
+  const endHold = (e) => {
+    if (!pointerState.current.active) return
+    const state = pointerState.current
+    pointerState.current = { ...state, active: false }
+    setHoldActive(false)
+    setHoldProgress(0)
+    pointerHoldRef.current = false
+
+    try {
+      e.currentTarget?.releasePointerCapture?.(state.pointerId)
+    } catch {
+      // ignore
+    }
+
+    // Toque corto: no se graba nada.
+    if (Date.now() - state.started < 400 && !state.cancelled) {
+      if (cloudActive) cloud.reset()
+      else speech.reset()
+      return
+    }
+
+    if (state.cancelled) {
+      if (cloudActive) cloud.reset()
+      else speech.reset()
+      return
+    }
+
+    if (cloudActive) {
+      if (cloud.recording) cloud.stop()
+    } else if (speech.listening) {
+      speech.stop()
+    }
+  }
+
+  const cancelHold = () => {
+    if (!pointerState.current.active) return
+    pointerState.current = { active: false, cancelled: true }
+    setHoldActive(false)
+    setHoldProgress(0)
+    if (cloudActive) cloud.reset()
+    else speech.reset()
   }
 
   const draft = parsed?.draft
@@ -208,78 +312,134 @@ export default function VoiceMovementPanel({
     return (
       <div className="space-y-3.5">
         <div className="flex flex-col items-center gap-2.5 rounded-2xl border border-border bg-surface-subtle/50 p-4 text-center">
-          {cloudActive ? (
-            <button
-              type="button"
-              disabled={!cloudReady || cloud.uploading}
-              onClick={handleCloudMic}
-              className={`flex h-14 w-14 items-center justify-center rounded-full transition ${
-                cloud.recording
-                  ? 'animate-pulse bg-negative text-white'
-                  : 'bg-accent text-accent-ink hover:bg-accent-hover'
-              } disabled:cursor-not-allowed disabled:opacity-40`}
-              aria-label={
-                cloud.recording
-                  ? 'Detener grabación'
-                  : cloud.uploading
-                  ? 'Transcribiendo'
-                  : 'Grabar voz precisa'
-              }
-            >
-              {cloud.recording ? (
-                <MicOff className="h-5 w-5" />
-              ) : (
-                <Mic className="h-5 w-5" />
-              )}
-            </button>
+          {isRecording ? (
+            <div className="flex flex-col items-center gap-2">
+              <div className="relative">
+                <div
+                  className="flex h-14 w-14 items-center justify-center rounded-full bg-negative text-white shadow-lg"
+                  aria-hidden="true"
+                >
+                  <MicOff className="h-5 w-5" />
+                </div>
+                {holdActive && holdProgress > 0 && (
+                  <div
+                    className="pointer-events-none absolute inset-0 rounded-full border-4 border-warning transition-opacity"
+                    style={{ opacity: holdProgress }}
+                    aria-hidden="true"
+                  />
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={cloudActive ? handleCloudMic : () => speech.stop()}
+                  className="rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover"
+                >
+                  <Check className="mr-1 inline h-3.5 w-3.5" />
+                  Usar audio
+                </button>
+                {discardConfirm ? (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={discardRecording}
+                      className="rounded-xl bg-negative px-3 py-2 text-xs font-semibold text-white"
+                    >
+                      Sí, descartar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDiscardConfirm(false)}
+                      className="rounded-xl border border-border bg-surface px-2.5 py-2 text-xs font-medium text-ink"
+                    >
+                      No
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setDiscardConfirm(true)}
+                    className="rounded-xl border border-negative/40 bg-surface px-3.5 py-2 text-xs font-semibold text-negative transition hover:bg-negative-soft"
+                  >
+                    <Trash2 className="mr-1 inline h-3.5 w-3.5" />
+                    Descartar
+                  </button>
+                )}
+              </div>
+            </div>
           ) : (
             <button
               type="button"
-              disabled={!canStart || speech.starting}
-              onClick={() => (speech.listening ? speech.stop() : speech.start())}
-              className={`flex h-14 w-14 items-center justify-center rounded-full transition ${
-                speech.listening
-                  ? 'animate-pulse bg-negative text-white'
-                  : 'bg-accent text-accent-ink hover:bg-accent-hover'
-              } disabled:cursor-not-allowed disabled:opacity-40`}
+              disabled={
+                cloudActive ? !cloudReady || cloud.uploading : !canStart || speech.starting
+              }
+              onClick={(e) => {
+                // El gesto táctil ya gestionó la grabación; ignora el click
+                // sintético que el navegador dispara al soltar.
+                if (pointerHoldRef.current) {
+                  pointerHoldRef.current = false
+                  return
+                }
+                if (cloudActive) handleCloudMic()
+                else speech.start({ append: true, baseText: text })
+              }}
+              onPointerDown={(e) => {
+                // Solo en dispositivos táctiles: mantener pulsado para grabar.
+                if (e.pointerType === 'mouse') return
+                e.preventDefault()
+                pointerHoldRef.current = true
+                e.currentTarget.setPointerCapture?.(e.pointerId)
+                startHold(e)
+              }}
+              onPointerMove={moveHold}
+              onPointerUp={endHold}
+              onPointerCancel={cancelHold}
+              onContextMenu={(e) => e.preventDefault()}
+              className="flex h-14 w-14 select-none items-center justify-center rounded-full bg-accent text-accent-ink transition [-webkit-touch-callout:none] [touch-action:none] hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
               aria-label={
-                speech.starting
-                  ? 'Iniciando micrófono'
-                  : speech.listening
-                  ? 'Detener grabación'
-                  : 'Grabar voz'
+                cloud.uploading
+                  ? 'Transcribiendo'
+                  : cloudActive
+                  ? 'Mantén pulsado para grabar con voz precisa'
+                  : 'Mantén pulsado para grabar'
               }
             >
-              {speech.listening ? (
-                <MicOff className="h-5 w-5" />
-              ) : (
-                <Mic className="h-5 w-5" />
-              )}
+              <Mic className="h-5 w-5" />
             </button>
           )}
           <p className="text-xs font-medium text-ink">
-            {cloudActive
-              ? cloud.recording
+            {isRecording
+              ? holdActive
+                ? holdProgress >= 1
+                  ? 'Suelta para cancelar'
+                  : 'Suelta para enviar · desliza arriba para cancelar'
+                : cloudActive
                 ? `Grabando… ${cloud.seconds}s de ${cloud.maxSeconds}s`
-                : cloud.uploading
+                : 'Escuchando… habla ahora'
+              : cloudActive
+              ? cloud.uploading
                 ? 'Transcribiendo…'
                 : !cloudReady
                 ? 'Este navegador no puede grabar. Usa el micrófono del navegador.'
                 : hasText
-                ? 'Toca el micrófono y sigue dictando'
-                : 'Toca y dicta; transcribe con voz precisa'
+                ? 'Mantén pulsado para seguir dictando'
+                : 'Mantén pulsado y dicta; suelta para enviar'
               : speech.starting
               ? 'Iniciando micrófono…'
-              : speech.listening
-              ? 'Escuchando… habla ahora'
               : !speech.secureContext
               ? 'La voz requiere HTTPS o localhost; escribe el comando abajo.'
               : speech.supported
               ? hasText
-                ? 'Toca el micrófono para seguir dictando'
-                : 'Toca el micrófono y dicta el movimiento'
+                ? 'Mantén pulsado para seguir dictando'
+                : 'Mantén pulsado y dicta el movimiento'
               : 'Tu navegador no soporta voz; escribe el comando abajo.'}
           </p>
+          {!isRecording && !cloud.uploading && (
+            <p className="text-[11px] text-ink-subtle">
+              Suelta para enviar. Desliza hacia arriba para cancelar. En
+              escritorio, haz clic para iniciar y detener.
+            </p>
+          )}
           <p className="text-[11px] text-ink-subtle">
             Habla o escribe; nunca se guarda sin tu confirmación.
           </p>

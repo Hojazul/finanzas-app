@@ -5,6 +5,7 @@ import {
   ChevronDown,
   Loader2,
   RotateCcw,
+  Trash2,
 } from 'lucide-react'
 import MovementForm from './MovementForm'
 import { MOVEMENT_TYPE_LABELS, CURRENCY_LABELS } from '../lib/ledger/constants'
@@ -85,6 +86,9 @@ export default function VoiceBatchReview({
   const [openId, setOpenId] = useState(null)
   const [saving, setSaving] = useState(false)
   const [reorder, setReorder] = useState(true)
+  const [confirmRemove, setConfirmRemove] = useState(null)
+  const [confirmSaveAll, setConfirmSaveAll] = useState(false)
+  const [confirmCancel, setConfirmCancel] = useState(false)
 
   const order = useMemo(() => {
     if (!reorder) return segments.map((_, i) => i)
@@ -108,10 +112,36 @@ export default function VoiceBatchReview({
   const pendingCount = segments.filter((seg) => !seg.saved).length
   const unconfirmedCount = segments.filter((seg) => !seg.saved && !seg.payload).length
 
+  // Resumen del lote para la confirmación: suma de montos y moneda dominante.
+  const pendingAmounts = segments
+    .filter((seg) => !seg.saved)
+    .map((seg) => ({
+      amount: Number(seg.payload?.amount ?? seg.draft.amount) || 0,
+      currency: seg.payload?.currency || seg.draft.amount_currency || seg.draft.currency,
+    }))
+  const totalToSave = pendingAmounts.reduce((sum, item) => sum + item.amount, 0)
+  const cur =
+    pendingAmounts.length > 0
+      ? currencyLabel(pendingAmounts[0].currency) || ''
+      : ''
+
   const updateSegment = (index, patch) => {
     setSegments((prev) =>
       prev.map((seg, i) => (i === index ? { ...seg, ...patch } : seg))
     )
+  }
+
+  // Quitar una tarjeta del lote: es la salida cuando el dictado creó un
+  // movimiento que no existe. Si no queda ninguna, se vuelve a dictar.
+  const removeSegment = (index) => {
+    const next = segments.filter((_, i) => i !== index)
+    setOpenId(null)
+    setConfirmRemove(null)
+    if (next.length === 0) {
+      onBack?.()
+      return
+    }
+    setSegments(next)
   }
 
   const handleSave = async () => {
@@ -262,58 +292,92 @@ export default function VoiceBatchReview({
               key={index}
               className={`rounded-xl border transition ${STATUS_STYLES[status]}`}
             >
-              <button
-                type="button"
-                onClick={() => setOpenId(isOpen ? null : index)}
-                className="flex w-full items-start justify-between gap-2 px-3 py-2.5 text-left"
-                aria-expanded={isOpen}
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-semibold text-ink-subtle">
-                      {index + 1}.
-                    </span>
-                    <span className="rounded-full bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink">
-                      {typeLabel}
-                    </span>
-                    {entity && (
-                      <span className="rounded-full bg-surface px-2 py-0.5 text-[11px] text-ink-muted">
-                        {entity}
+              <div className="flex items-start gap-1 px-1.5">
+                <button
+                  type="button"
+                  onClick={() => setOpenId(isOpen ? null : index)}
+                  className="flex flex-1 items-start justify-between gap-2 px-1.5 py-2.5 text-left"
+                  aria-expanded={isOpen}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-ink-subtle">
+                        {index + 1}.
                       </span>
-                    )}
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${badge.className}`}
-                    >
-                      {badge.text}
-                    </span>
+                      <span className="rounded-full bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink">
+                        {typeLabel}
+                      </span>
+                      {entity && (
+                        <span className="rounded-full bg-surface px-2 py-0.5 text-[11px] text-ink-muted">
+                          {entity}
+                        </span>
+                      )}
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${badge.className}`}
+                      >
+                        {badge.text}
+                      </span>
+                    </div>
+                    <p className="mt-1 truncate text-xs text-ink-muted">
+                      {seg.draft.amount
+                        ? `${formatInputNumber(seg.draft.amount)} ${cur || ''}`
+                        : 'Sin monto'}
+                      {account ? ` · ${account}` : ''}
+                      {seg.draft.note ? ` · ${seg.draft.note}` : ''}
+                    </p>
+                    {seg.draft.type === 'exchange' && seg.draft.rate_used ? (
+                      <p className="text-[11px] text-ink-subtle">
+                        Tasa {formatInputNumber(seg.draft.rate_used)}
+                      </p>
+                    ) : null}
+                    {seg.draft.type === 'exchange' &&
+                    !seg.draft.target_account_id &&
+                    seg.payload ? (
+                      <p className="mt-0.5 text-[11px] text-warning">
+                        Elige la cuenta destino en el cambio antes de guardar.
+                      </p>
+                    ) : null}
                   </div>
-                  <p className="mt-1 truncate text-xs text-ink-muted">
-                    {seg.draft.amount
-                      ? `${formatInputNumber(seg.draft.amount)} ${cur || ''}`
-                      : 'Sin monto'}
-                    {account ? ` · ${account}` : ''}
-                    {seg.draft.note ? ` · ${seg.draft.note}` : ''}
-                  </p>
-                  {seg.draft.type === 'exchange' && seg.draft.rate_used ? (
-                    <p className="text-[11px] text-ink-subtle">
-                      Tasa {formatInputNumber(seg.draft.rate_used)}
-                    </p>
-                  ) : null}
-                  {seg.draft.type === 'exchange' &&
-                  !seg.draft.target_account_id &&
-                  seg.payload ? (
-                    <p className="mt-0.5 text-[11px] text-warning">
-                      Elige la cuenta destino en el cambio antes de guardar.
-                    </p>
-                  ) : null}
-                </div>
-                <ChevronDown
-                  className={`mt-0.5 h-4 w-4 shrink-0 text-ink-subtle transition ${
-                    isOpen ? 'rotate-180' : ''
-                  }`}
-                  aria-hidden="true"
-                />
-              </button>
+                  <ChevronDown
+                    className={`mt-0.5 h-4 w-4 shrink-0 text-ink-subtle transition ${
+                      isOpen ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+
+                {!seg.saved && (
+                  <div className="flex items-start pt-1.5">
+                    {confirmRemove === index ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => removeSegment(index)}
+                          className="rounded-lg bg-negative px-2 py-1 text-[10px] font-semibold text-white"
+                        >
+                          Quitar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRemove(null)}
+                          className="rounded-lg px-1.5 py-1 text-[10px] font-medium text-ink-muted"
+                        >
+                          No
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmRemove(index)}
+                        aria-label={`Quitar movimiento ${index + 1}`}
+                        className="rounded-lg p-1.5 text-ink-subtle transition hover:bg-negative-soft hover:text-negative"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
 
               {seg.error && (
                 <p className="mx-3 mb-2 flex items-start gap-1.5 rounded-lg bg-negative-soft px-2 py-1.5 text-[11px] text-negative">
@@ -406,26 +470,83 @@ export default function VoiceBatchReview({
       </ul>
 
       <div className="flex flex-col gap-2 sm:flex-row">
-        <button
-          type="button"
-          disabled={saving || hasCriticalMissing || unconfirmedCount > 0 || pendingCount === 0}
-          onClick={handleSave}
-          className="flex-1 rounded-xl bg-accent py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {saving
-            ? 'Guardando…'
-            : unconfirmedCount > 0
-            ? `Revisa ${unconfirmedCount} ${unconfirmedCount === 1 ? 'tarjeta' : 'tarjetas'} pendientes`
-            : `Guardar ${pendingCount} ${pendingCount === 1 ? 'movimiento' : 'movimientos'}`}
-        </button>
-        <button
-          type="button"
-          onClick={onBack}
-          className="rounded-xl border border-border bg-surface px-4 py-2.5 text-xs font-medium text-ink-muted transition hover:bg-surface-subtle hover:text-ink"
-        >
-          <RotateCcw className="mr-1 inline h-3.5 w-3.5" />
-          Volver a dictar
-        </button>
+        {confirmSaveAll ? (
+          <div className="flex-1 rounded-xl border border-accent/40 bg-accent-soft px-3 py-2.5">
+            <p className="text-xs font-medium text-accent">
+              ¿Guardar {pendingCount} {pendingCount === 1 ? 'movimiento' : 'movimientos'}?
+              Total: {formatInputNumber(totalToSave)} {cur || ''} aprox.
+            </p>
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmSaveAll(false)
+                  handleSave()
+                }}
+                className="flex-1 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink"
+              >
+                Sí, guardar
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmSaveAll(false)}
+                className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-ink"
+              >
+                Revisar
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={saving || hasCriticalMissing || unconfirmedCount > 0 || pendingCount === 0}
+            onClick={() => setConfirmSaveAll(true)}
+            className="flex-1 rounded-xl bg-accent py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {saving
+              ? 'Guardando…'
+              : unconfirmedCount > 0
+              ? `Revisa ${unconfirmedCount} ${unconfirmedCount === 1 ? 'tarjeta' : 'tarjetas'} pendientes`
+              : `Guardar ${pendingCount} ${pendingCount === 1 ? 'movimiento' : 'movimientos'}`}
+          </button>
+        )}
+
+        {confirmCancel ? (
+          <div className="flex items-center gap-2 rounded-xl border border-negative/40 bg-negative-soft px-3 py-2">
+            <p className="flex-1 text-xs font-medium text-negative">
+              ¿Descartar el lote completo?
+            </p>
+            <button
+              type="button"
+              onClick={onBack}
+              className="rounded-lg bg-negative px-3 py-1.5 text-xs font-semibold text-white"
+            >
+              Descartar
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmCancel(false)}
+              className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-ink"
+            >
+              No
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              if (segments.some((seg) => seg.payload) || segments.some((seg) => seg.saved)) {
+                setConfirmCancel(true)
+              } else {
+                onBack()
+              }
+            }}
+            className="rounded-xl border border-border bg-surface px-4 py-2.5 text-xs font-medium text-ink-muted transition hover:bg-surface-subtle hover:text-ink"
+          >
+            <RotateCcw className="mr-1 inline h-3.5 w-3.5" />
+            Cancelar lote
+          </button>
+        )}
       </div>
 
       {allSaved && (

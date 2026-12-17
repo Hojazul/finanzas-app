@@ -887,7 +887,16 @@ export default function MovementForm({
       : []
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3.5">
+    <form
+      onSubmit={handleSubmit}
+      onKeyDown={(e) => {
+        // Enter en un campo de texto no debe enviar el formulario por accidente.
+        if (e.key === 'Enter' && e.target?.tagName !== 'TEXTAREA') {
+          e.preventDefault()
+        }
+      }}
+      className="space-y-3.5"
+    >
       <div>
         <label className="mb-1 block text-xs font-medium text-ink-muted">
           {ACCOUNT_LABELS[mode] || 'Cuenta'}
