@@ -3,11 +3,11 @@
 Fecha: 2026-12-16
 Proyecto: Finanzas App (USDT, Bs. y $ BCV)
 Estado: aprobado, pendiente de implementación
-Relación: complementa `docs/PLAN_MEJORAS_FINANZAS.md`, enfocándose solo en el registro por voz. Se implementa **después** de `docs/PLAN_MEJORAS_FINANZAS.md`.
+Relación: complementa `docs/archive/PLAN_MEJORAS_FINANZAS.md` (ya completado), enfocándose solo en el registro por voz. Se implementa **después** de ese plan.
 
 ## Decisiones acordadas
 
-- **Secuencia:** se implementa después de `docs/PLAN_MEJORAS_FINANZAS.md`; el parser debe alinearse con las etiquetas y comisiones de ese plan.
+- **Secuencia:** se implementa después de `docs/archive/PLAN_MEJORAS_FINANZAS.md`; el parser debe alinearse con las etiquetas y comisiones de ese plan.
 - **Idioma:** usar `es-419` por defecto y `es-ES` como fallback; `es-VE` queda como opción a medir. En esta iteración el idioma es una constante en `constants.js`, sin exponerlo en Ajustes. La medición posterior es validación opcional, no bloquea la implementación.
 - **Modo de escucha:** botón toggle (tocar para iniciar / tocar para detener), no “pulsar y mantener”. Usar `continuous = true` como mejor esfuerzo; el flujo no depende de que el navegador lo respete: si corta la sesión, el texto se conserva y “Seguir dictando” acumula la siguiente frase.
 - **Sin disparo automático:** el borrador solo se abre al tocar “Interpretar comando”.
@@ -285,7 +285,7 @@ No se modifica `src/components/SettingsModal.jsx` en esta iteración (idioma com
 
 ## 7. Fases de implementación
 
-Se ejecutan después de completar `docs/PLAN_MEJORAS_FINANZAS.md`.
+Se ejecutan después de completar `docs/archive/PLAN_MEJORAS_FINANZAS.md`.
 
 ### Fase 1: Hook de voz robusto
 

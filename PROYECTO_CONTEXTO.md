@@ -11,9 +11,9 @@ Incluye cuentas, movimientos, transferencias/cambios, deudas por pagar y por cob
 - **Voz:** Web Speech API en Chrome/Edge/Android + parser español `voiceParser` y borrador editable; fallback de texto. Opcional Edge Function LLM no incluida.
 
 ## 3. Arquitectura y Archivos Clave
-- `docs/PLAN_REDISENO_FINANZAS.md`: plan detallado del rediseño y fases.
+- `docs/archive/PLAN_REDISENO_FINANZAS.md`: plan detallado del rediseño y fases.
 - `docs/MIGRACION_BD_REDISENO.sql`: migración transaccional de BD legacy al nuevo esquema (backup en `_backup_finanzas`, datos, RPCs, RLS, validaciones).
-- `docs/FIX_CATEGORIAS_DUPLICADAS.sql`: deduplicación de categorías existentes + índice único (`user_id`, `type`, nombre normalizado).
+- `docs/archive/FIX_CATEGORIAS_DUPLICADAS.sql`: deduplicación de categorías existentes + índice único (`user_id`, `type`, nombre normalizado).
 - `supabase_schema.sql`: esquema consolidado para instalación nueva/staging.
 - `src/App.jsx`: layout, navegación, tasas y orquestación; el estado financiero vive en `useFinanceData`.
 - `src/hooks/useFinanceData.js`: auth, carga de datos, toasts y acciones (RPCs cloud / motor local).

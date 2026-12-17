@@ -1,7 +1,7 @@
 # Plan de rediseño — Finanzas App (USDT / VES / $ BCV)
 
-> Estado: **rediseño implementado en código (fases 1–7)**. Pendiente ejecutar `docs/MIGRACION_BD_REDISENO.sql` en Supabase producción y validar.
-> Documento de cambios de base de datos: [`docs/MIGRACION_BD_REDISENO.sql`](./MIGRACION_BD_REDISENO.sql).
+> Estado: **rediseño implementado en código (fases 0–7)**. Pendiente ejecutar `docs/MIGRACION_BD_REDISENO.sql` en Supabase producción y validar. Archivado el 2026-12-17.
+> Documento de cambios de base de datos: [`docs/MIGRACION_BD_REDISENO.sql`](../MIGRACION_BD_REDISENO.sql).
 > Objetivo: pasar de una app que "funciona" a un gestor de finanzas consistente, auditable, multi-moneda y con comisiones reales.
 
 ---

@@ -5,7 +5,6 @@ import {
   Minus,
   RotateCcw,
   ChevronDown,
-  ChevronUp,
   Trash2,
   X,
   Loader2,
@@ -421,14 +420,15 @@ export default function Savings({
                       type="button"
                       onClick={() => setExpandedId(isExpanded ? null : goal.id)}
                       aria-expanded={isExpanded}
-                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-ink-muted transition hover:bg-surface-subtle hover:text-ink"
+                      aria-controls={`historial-${goal.id}`}
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-medium text-ink-subtle transition hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      {isExpanded ? (
-                        <ChevronUp className="h-3.5 w-3.5" />
-                      ) : (
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      )}
-                      Historial ({state.history.length})
+                      Historial
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 transition-transform ${
+                          isExpanded ? 'rotate-180' : ''
+                        }`}
+                      />
                     </button>
                   </div>
 
@@ -622,7 +622,14 @@ export default function Savings({
                 )}
 
                 {isExpanded && (
-                  <div className="mt-3 space-y-1.5 border-t border-border pt-3">
+                  <div
+                    id={`historial-${goal.id}`}
+                    className="mt-3 border-t border-border pt-3"
+                  >
+                    <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">
+                      Movimientos
+                    </p>
+                    <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1 sm:max-h-none">
                     {state.history.length === 0 ? (
                       <p className="text-xs text-ink-subtle">Sin movimientos registrados.</p>
                     ) : (
@@ -724,6 +731,7 @@ export default function Savings({
                         )
                       })
                     )}
+                    </div>
                   </div>
                 )}
                   </div>

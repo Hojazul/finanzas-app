@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Clock,
   ChevronDown,
-  ChevronUp,
   Trash2,
   DollarSign,
   Pencil,
@@ -59,7 +58,7 @@ export default function Debts({
   const [showArchived, setShowArchived] = useState(false)
   const [showForm, setShowForm] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const [expandedId, setExpandedId] = useState(null)
+  const [historyOpenId, setHistoryOpenId] = useState(null)
   const [payDebtId, setPayDebtId] = useState(null)
   const [editingDebtId, setEditingDebtId] = useState(null)
   const [editForm, setEditForm] = useState({
@@ -138,16 +137,6 @@ export default function Debts({
     () => sortAccountsForDisplay(accounts.filter((a) => !a.archived_at)),
     [accounts]
   )
-
-  const payableCount = debts.filter(
-    (d) =>
-      !d.archived_at &&
-      (d.direction || 'payable') === 'payable' &&
-      !isDebtSettled(debtStates.get(d.id))
-  ).length
-  const receivableCount = debts.filter(
-    (d) => !d.archived_at && d.direction === 'receivable' && !isDebtSettled(debtStates.get(d.id))
-  ).length
 
   const visibleDebts = debts
     .filter((d) => (d.direction || 'payable') === direction)
@@ -342,7 +331,7 @@ export default function Debts({
                 : 'text-ink-muted hover:text-ink'
             }`}
           >
-            Lo que debo ({payableCount})
+            Por pagar
           </button>
           <button
             type="button"
@@ -357,7 +346,7 @@ export default function Debts({
                 : 'text-ink-muted hover:text-ink'
             }`}
           >
-            Me deben ({receivableCount})
+            Por cobrar
           </button>
         </div>
 
@@ -420,11 +409,10 @@ export default function Debts({
           {visibleDebts.map((debt) => {
             const total = Number(debt.total_amount) || 0
             const state = debtStates.get(debt.id) || { paid: 0, remaining: total, history: [], progress: 0 }
-            const paid = state.paid
             const remaining = state.remaining
             const isSettled = isDebtSettled(state)
             const pct = state.progress || 0
-            const isExpanded = expandedId === debt.id
+            const isHistoryOpen = historyOpenId === debt.id
             const dLeft = daysUntil(debt.due_date)
             const isArchived = Boolean(debt.archived_at)
             const debtIsReceivable = debt.direction === 'receivable'
@@ -506,96 +494,130 @@ export default function Debts({
                       swipe.isDragging(debt.id) ? '' : 'transition-transform duration-200 ease-out'
                     }`}
                   >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {isSettled ? (
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-positive" />
-                      ) : (
-                        <Clock className="h-4 w-4 shrink-0 text-warning" />
-                      )}
-                      <h3 className="min-w-0 break-words text-base font-semibold text-ink">
-                        {debt.creditor}
-                      </h3>
-                      <span className="shrink-0 rounded-md bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted">
-                        {debt.currency === 'USD_BCV' ? '$ BCV' : debt.currency}
-                      </span>
-                      {isArchived && (
-                        <span className="shrink-0 rounded-md bg-surface-subtle px-2 py-0.5 text-[10px] font-medium text-ink-muted">
-                          Archivada
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-0.5 break-words text-xs text-ink-muted">{debt.description}</p>
-                    {debt.due_date && !isSettled && !isArchived && (
-                      <p
-                        className={`mt-1 text-xs font-medium tabular-nums ${
-                          dLeft < 0
-                            ? 'text-negative'
-                            : dLeft <= 3
-                            ? 'text-warning'
-                            : 'text-ink-subtle'
-                        }`}
-                      >
-                        Próximo pago: {debt.due_date}{' '}
-                        {dLeft < 0
-                          ? `(Vencida hace ${Math.abs(dLeft)} ${Math.abs(dLeft) === 1 ? 'día' : 'días'})`
-                          : dLeft === 0
-                          ? '(Hoy)'
-                          : `(en ${dLeft} ${dLeft === 1 ? 'día' : 'días'})`}
-                      </p>
+                <div className="flex items-start gap-3">
+                  <div
+                    className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl sm:h-9 sm:w-9 ${
+                      isSettled
+                        ? 'bg-positive-soft text-positive'
+                        : 'bg-warning-soft text-warning'
+                    }`}
+                  >
+                    {isSettled ? (
+                      <CheckCircle2 className="h-4 w-4" />
+                    ) : (
+                      <Clock className="h-4 w-4" />
                     )}
                   </div>
 
-                  {isSettled ? (
-                    <div className="flex shrink-0 flex-col items-end gap-1">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-positive-soft px-2.5 py-1 text-[11px] font-semibold text-positive">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        {debtIsReceivable ? 'Cobrada' : 'Saldada'}
-                      </span>
-                      <Money
-                        amount={total}
-                        currency={debt.currency}
-                        className="whitespace-nowrap text-[11px] tabular-nums text-ink-subtle"
-                      />
-                    </div>
-                  ) : (
-                    <div className="max-w-[50%] shrink-0 text-right">
-                      <p className="text-xs text-ink-subtle">Restante</p>
-                      <p className="break-words text-lg font-bold tabular-nums text-ink">
-                        <Money amount={remaining} currency={debt.currency} />
-                      </p>
-                      {debt.currency === 'VES' && remaining > 0 && (
-                        <p className="break-words font-mono text-[11px] tabular-nums text-ink-subtle">
-                          ≈ <Money amount={toUSDT(remaining, 'VES', rate, bcvRate)} currency="USDT" />
-                        </p>
-                      )}
-                      {debt.currency === 'USD_BCV' && remaining > 0 && (
-                        <p className="break-words font-mono text-[11px] tabular-nums text-ink-subtle">
-                          ≈ <Money amount={toVES(remaining, 'USD_BCV', rate, bcvRate)} currency="VES" /> ·{' '}
-                          <Money amount={toUSDT(remaining, 'USD_BCV', rate, bcvRate)} currency="USDT" />
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <h3 className="min-w-0 break-words text-sm font-semibold leading-snug text-ink sm:text-base">
+                            {debt.creditor}
+                          </h3>
+                          <span className="shrink-0 rounded-md bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+                            {debt.currency === 'USD_BCV' ? '$ BCV' : debt.currency}
+                          </span>
+                          {isArchived && (
+                            <span className="shrink-0 rounded-md bg-surface-subtle px-2 py-0.5 text-[10px] font-medium text-ink-muted">
+                              Archivada
+                            </span>
+                          )}
+                        </div>
+                        {(debt.description ||
+                          (debt.due_date && !isSettled && !isArchived)) && (
+                          <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 break-words text-xs text-ink-subtle">
+                            {debt.description && (
+                              <span>{debt.description}</span>
+                            )}
+                            {debt.description && debt.due_date && !isSettled && !isArchived && (
+                              <span aria-hidden="true">·</span>
+                            )}
+                            {debt.due_date && !isSettled && !isArchived && (
+                              <span
+                                className={`font-medium tabular-nums ${
+                                  dLeft < 0
+                                    ? 'text-negative'
+                                    : dLeft <= 3
+                                    ? 'text-warning'
+                                    : ''
+                                }`}
+                              >
+                                Próximo pago: {debt.due_date}{' '}
+                                {dLeft < 0
+                                  ? `(Vencida hace ${Math.abs(dLeft)} ${Math.abs(dLeft) === 1 ? 'día' : 'días'})`
+                                  : dLeft === 0
+                                  ? '(Hoy)'
+                                  : `(en ${dLeft} ${dLeft === 1 ? 'día' : 'días'})`}
+                              </span>
+                            )}
+                          </p>
+                        )}
+                      </div>
 
-                <div className="mt-3">
-                  <div className="mb-1 flex flex-wrap justify-between gap-x-2 gap-y-0.5 text-xs tabular-nums text-ink-subtle">
-                    <span>
-                      Pagado: <Money amount={paid} currency={debt.currency} />
-                    </span>
-                    <span>
-                      Total: <Money amount={total} currency={debt.currency} /> ({pct.toFixed(0)}%)
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle">
-                    <div
-                      className={`h-full rounded-full transition-all ${
-                        isSettled ? 'bg-positive' : 'bg-accent'
-                      }`}
-                      style={{ width: `${pct}%` }}
-                    />
+                      {isSettled ? (
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-positive-soft px-2.5 py-1 text-[11px] font-semibold text-positive">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            {debtIsReceivable ? 'Cobrada' : 'Saldada'}
+                          </span>
+                          <Money
+                            amount={total}
+                            currency={debt.currency}
+                            className="whitespace-nowrap text-[11px] tabular-nums text-ink-subtle"
+                          />
+                        </div>
+                      ) : (
+                        <div className="max-w-[50%] shrink-0 text-right">
+                          <p className="text-[11px] text-ink-subtle">Restante</p>
+                          <p className="break-words text-base font-bold tabular-nums text-ink sm:text-lg">
+                            <Money amount={remaining} currency={debt.currency} />
+                          </p>
+                          {!isSettled && total - remaining > 0.005 && (
+                            <p className="text-[11px] tabular-nums text-ink-subtle">
+                              de <Money amount={total} currency={debt.currency} />
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="pt-2">
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle">
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            isSettled ? 'bg-positive' : 'bg-accent'
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      {(debt.currency === 'VES' || debt.currency === 'USD_BCV') &&
+                        remaining > 0 && (
+                        <p className="mt-1 text-[11px] tabular-nums text-ink-subtle">
+                          Equivale a{' '}
+                          {debt.currency === 'VES' && (
+                            <Money
+                              amount={toUSDT(remaining, 'VES', rate, bcvRate)}
+                              currency="USDT"
+                            />
+                          )}
+                          {debt.currency === 'USD_BCV' && (
+                            <>
+                              <Money
+                                amount={toVES(remaining, 'USD_BCV', rate, bcvRate)}
+                                currency="VES"
+                              />
+                              {' · '}
+                              <Money
+                                amount={toUSDT(remaining, 'USD_BCV', rate, bcvRate)}
+                                currency="USDT"
+                              />
+                            </>
+                          )}
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -616,18 +638,22 @@ export default function Debts({
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => setExpandedId(isExpanded ? null : debt.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-subtle px-2.5 py-1.5 text-xs font-medium text-ink-muted transition hover:text-ink"
-                    >
-                      {isExpanded ? (
-                        <ChevronUp className="h-3.5 w-3.5" />
-                      ) : (
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      )}
-                      Historial ({state.history.length})
-                    </button>
+                    {state.history.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setHistoryOpenId(isHistoryOpen ? null : debt.id)}
+                        aria-expanded={isHistoryOpen}
+                        aria-controls={`historial-${debt.id}`}
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-medium text-ink-subtle transition hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        Historial
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 transition-transform ${
+                            isHistoryOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                    )}
                   </div>
 
                   <div
@@ -709,7 +735,10 @@ export default function Debts({
                 </div>
 
                 {confirmDeleteId === debt.id && (
-                  <div className="mt-3 rounded-xl border border-negative/30 bg-negative-soft p-3 text-xs">
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="mt-3 rounded-xl border border-negative/30 bg-negative-soft p-3 text-xs"
+                  >
                     {state.history.length > 0 ? (
                       <>
                         <p className="font-semibold text-negative">
@@ -785,6 +814,7 @@ export default function Debts({
                         setSubmittingEdit(false)
                       }
                     }}
+                    onClick={(e) => e.stopPropagation()}
                     className="mt-3 grid grid-cols-1 gap-2 rounded-xl border border-border bg-surface-subtle/60 p-3 sm:grid-cols-2"
                   >
                     <div>
@@ -894,8 +924,15 @@ export default function Debts({
                   </form>
                 )}
 
-                {isExpanded && (
-                  <div className="mt-3 space-y-1.5 border-t border-border pt-3">
+                {isHistoryOpen && (
+                  <div
+                    id={`historial-${debt.id}`}
+                    className="mt-3 border-t border-border pt-3"
+                  >
+                    <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">
+                      Movimientos
+                    </p>
+                    <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1 sm:max-h-none">
                     {state.history.length === 0 ? (
                       <p className="text-xs text-ink-subtle">
                         Aún no hay movimientos vinculados a esta deuda.
@@ -970,6 +1007,7 @@ export default function Debts({
                         )
                       })
                     )}
+                    </div>
                   </div>
                 )}
                   </div>
