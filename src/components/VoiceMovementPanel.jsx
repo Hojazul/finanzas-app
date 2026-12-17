@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { Mic, MicOff, AlertTriangle } from 'lucide-react'
+import {
+  Mic,
+  MicOff,
+  AlertTriangle,
+  AlertCircle,
+  RefreshCw,
+  Trash2,
+  Play,
+  Keyboard,
+  Sparkles,
+} from 'lucide-react'
 import MovementForm from './MovementForm'
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition'
 import { parseVoiceCommand } from '../lib/ledger/voiceParser'
@@ -17,7 +27,24 @@ export default function VoiceMovementPanel({
   const [selectedDebtId, setSelectedDebtId] = useState('')
   const [selectedGoalId, setSelectedGoalId] = useState('')
   const [parseError, setParseError] = useState('')
+  const [needsAlternatives, setNeedsAlternatives] = useState(false)
+  const [offline, setOffline] = useState(
+    () => typeof navigator !== 'undefined' && navigator.onLine === false
+  )
   const draftKeyRef = useRef(0)
+  const textRef = useRef(null)
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const on = () => setOffline(false)
+    const off = () => setOffline(true)
+    window.addEventListener('online', on)
+    window.addEventListener('offline', off)
+    return () => {
+      window.removeEventListener('online', on)
+      window.removeEventListener('offline', off)
+    }
+  }, [])
 
   const handleParse = (raw) => {
     const trimmed = String(raw || '').trim()
@@ -28,19 +55,47 @@ export default function VoiceMovementPanel({
     setParseError('')
     const result = parseVoiceCommand(trimmed, data)
     setParsed(result)
+    // Alternativas como sugerencias: solo si la interpretación principal
+    // tiene advertencias o campos faltantes y el navegador devolvió otras.
+    setNeedsAlternatives(
+      Boolean(speech.alternatives.length) &&
+        (result.warnings.length > 0 || result.missing.length > 0)
+    )
     setSelectedDebtId(result.draft.debt_id || '')
     setSelectedGoalId(result.draft.savings_goal_id || '')
     draftKeyRef.current += 1
     setStep('draft')
   }
 
-  const speech = useSpeechRecognition({ lang: 'es-VE' })
+  const useAlternative = (alt) => {
+    setText(alt)
+    handleParse(alt)
+  }
+
+  const speech = useSpeechRecognition()
 
   // La transcripción confirmada alimenta el campo editable; ya no se
   // interpreta automáticamente al terminar de hablar.
   useEffect(() => {
     if (speech.transcript) setText(speech.transcript)
   }, [speech.transcript])
+
+  const hasText = Boolean(text.trim())
+
+  // Seguir dictando: acumula la nueva frase sobre el texto actual.
+  const handleContinue = () => {
+    speech.start({ append: true, baseText: text })
+  }
+
+  const handleRetry = () => {
+    speech.start({ append: false })
+  }
+
+  const handleClear = () => {
+    speech.reset()
+    setText('')
+    setParseError('')
+  }
 
   const backToInput = () => {
     speech.reset()
@@ -90,12 +145,13 @@ export default function VoiceMovementPanel({
   ]
 
   if (step === 'input') {
+    const canStart = speech.supported && speech.secureContext
     return (
       <div className="space-y-3.5">
         <div className="flex flex-col items-center gap-2.5 rounded-2xl border border-border bg-surface-subtle/50 p-4 text-center">
           <button
             type="button"
-            disabled={!speech.supported || speech.starting}
+            disabled={!canStart || speech.starting}
             onClick={() => (speech.listening ? speech.stop() : speech.start())}
             className={`flex h-14 w-14 items-center justify-center rounded-full transition ${
               speech.listening
@@ -121,12 +177,20 @@ export default function VoiceMovementPanel({
               ? 'Iniciando micrófono…'
               : speech.listening
               ? 'Escuchando… habla ahora'
+              : !speech.secureContext
+              ? 'La voz requiere HTTPS o localhost; escribe el comando abajo.'
               : speech.supported
-              ? 'Toca el micrófono y dicta el movimiento'
+              ? hasText
+                ? 'Toca el micrófono para seguir dictando'
+                : 'Toca el micrófono y dicta el movimiento'
               : 'Tu navegador no soporta voz; escribe el comando abajo.'}
           </p>
           <p className="text-[11px] text-ink-subtle">
             Habla o escribe; nunca se guarda sin tu confirmación.
+          </p>
+          <p className="max-w-xs text-[10px] leading-snug text-ink-subtle">
+            El audio lo procesa el servicio de voz de tu navegador; la app no
+            guarda grabaciones.
           </p>
         </div>
 
@@ -136,11 +200,25 @@ export default function VoiceMovementPanel({
           </p>
         )}
 
+        {speech.errorCode === 'network' && (
+          <p className="rounded-xl bg-warning-soft px-3 py-2 text-[11px] text-warning">
+            Revisa tu conexión o VPN. También puedes seguir con el modo texto.
+          </p>
+        )}
+
+        {offline && (
+          <p className="rounded-xl bg-warning-soft px-3 py-2 text-[11px] text-warning">
+            Sin conexión: el dictado por voz no funcionará hasta que vuelvas a
+            estar en línea. Puedes escribir el comando.
+          </p>
+        )}
+
         <div>
           <label className="mb-1 block text-xs font-medium text-ink-muted">
             Comando (editable)
           </label>
           <textarea
+            ref={textRef}
             rows={2}
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -150,6 +228,51 @@ export default function VoiceMovementPanel({
             Transcripción en vivo:{' '}
             {[speech.transcript, speech.interim].filter(Boolean).join(' ') || '—'}
           </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {speech.supported && !speech.listening && hasText && (
+            <button
+              type="button"
+              disabled={!canStart || speech.starting}
+              onClick={handleContinue}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-ink transition hover:bg-surface-subtle disabled:opacity-40"
+            >
+              <Play className="h-3.5 w-3.5" />
+              Seguir dictando
+            </button>
+          )}
+          {speech.error && (
+            <button
+              type="button"
+              disabled={!canStart || speech.starting}
+              onClick={handleRetry}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-ink transition hover:bg-surface-subtle disabled:opacity-40"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Reintentar
+            </button>
+          )}
+          {!speech.supported && (
+            <button
+              type="button"
+              onClick={() => textRef.current?.focus()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-ink transition hover:bg-surface-subtle"
+            >
+              <Keyboard className="h-3.5 w-3.5" />
+              Usar texto
+            </button>
+          )}
+          {hasText && (
+            <button
+              type="button"
+              onClick={handleClear}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-ink-muted transition hover:bg-surface-subtle hover:text-ink"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Limpiar
+            </button>
+          )}
         </div>
 
         {parseError && (
@@ -211,6 +334,29 @@ export default function VoiceMovementPanel({
           <strong className="text-ink">{parsed.missing.join(', ')}</strong>.
           Complétalo en el formulario.
         </p>
+      )}
+
+      {needsAlternatives && speech.alternatives.length > 0 && (
+        <div className="rounded-xl border border-dashed border-accent/40 bg-surface-subtle/60 p-3">
+          <p className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted">
+            <Sparkles className="h-3.5 w-3.5" />
+            ¿No era lo que dijiste? Prueba otra interpretación
+          </p>
+          <ul className="mt-1.5 space-y-1">
+            {speech.alternatives.map((alt) => (
+              <li key={alt}>
+                <button
+                  type="button"
+                  onClick={() => useAlternative(alt)}
+                  className="flex w-full items-start gap-1.5 rounded-lg px-2 py-1 text-left text-[11px] text-ink-subtle transition hover:bg-surface hover:text-accent"
+                >
+                  <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" />
+                  <span>“{alt}”</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {debtModes && !selectedDebt && (

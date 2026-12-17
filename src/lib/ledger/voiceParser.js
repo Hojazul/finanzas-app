@@ -222,6 +222,31 @@ function hasWord(text, words) {
   return words.some((w) => new RegExp(`\\b${w}\\b`, 'i').test(text))
 }
 
+/**
+ * Corrige confusiones típicas del reconocedor de voz (ya normalizado:
+ * minúsculas y sin tildes) antes de parsear montos y entidades.
+ */
+const SPEECH_CONFUSIONS = [
+  [/\bu\s+(?:ese|es)\s+de\b/g, 'usdt'],
+  [/\busd\s+t\b/g, 'usdt'],
+  [/\bt\s+usdt\b/g, 'usdt'],
+  [/\btether\b/g, 'usdt'],
+  [/\bbolos?\b/g, 'bolivares'],
+  [/\bves\b/g, 'bolivares'],
+  [/\bpagomovil\b/g, 'pago movil'],
+  [/\bpago\s+movi\b/g, 'pago movil'],
+  [/\bbinan(?:ce)?\b/g, 'binance'],
+  [/\bviletera\b/g, 'billetera'],
+]
+
+export function normalizeSpeechText(text) {
+  let out = normalizeText(text)
+  for (const [pattern, replacement] of SPEECH_CONFUSIONS) {
+    out = out.replace(pattern, replacement)
+  }
+  return out.replace(/\s+/g, ' ').trim()
+}
+
 function findByName(text, items, fields = ['name']) {
   if (!items?.length) return null
   const textTokens = text.split(/\s+/).filter(Boolean)
@@ -288,7 +313,7 @@ function dateFromText(text) {
 
 export function parseVoiceCommand(rawText, data = {}) {
   const original = String(rawText || '').trim()
-  const normalized = normalizeText(original)
+  const normalized = normalizeSpeechText(original)
   const text = replaceNumberWords(normalized)
   const accounts = (data.accounts || []).filter((a) => !a.archived_at)
   const categories = data.categories || []
@@ -403,36 +428,57 @@ export function parseVoiceCommand(rawText, data = {}) {
   if (matchedDebt) draft.debt_id = matchedDebt.id
 
   // --- Tipo de movimiento ---
-  const incomeWords = ['recibi', 'recibo', 'ingreso', 'ingrese', 'gane', 'salario', 'me pagaron']
+  const incomeWords = ['recibi', 'recibo', 'ingreso', 'ingrese', 'gane', 'salario']
   const expenseWords = ['gaste', 'gasto', 'compre', 'compra', 'pague', 'pago']
-  const transferWords = ['transfiera', 'transferi', 'transferencia', 'pase', 'envie']
+  const transferWords = [
+    'transfiera',
+    'transferi',
+    'transferencia',
+    'pase',
+    'envie',
+    'entre cuentas',
+    'entre mis cuentas',
+  ]
   const exchangeWords = ['cambie', 'cambio', 'convierti', 'converti']
-  const depositWords = ['aporte', 'aporte', 'ahorre', 'ahorrar', 'guarde', 'guarda']
+  const depositWords = ['aporte', 'ahorre', 'ahorrar', 'guarde', 'guarda']
   const withdrawWords = ['retire', 'retiro', 'saque', 'sacar']
   const debtWords = ['abone', 'abono', 'deuda', 'cancele', 'cuota']
+  // "me pagaron" es ambiguo: es ingreso si no hay deuda en contexto y es
+  // abono/cobro cuando el comando se refiere a una deuda existente.
   const collectWords = ['cobre', 'cobro', 'me pago', 'me pagaron']
+  const ambiguousPayWords = ['me pagaron', 'me pago']
 
   const isExchange = hasWord(text, exchangeWords)
   const isTransfer = hasWord(text, transferWords)
   const isDeposit = hasWord(text, depositWords)
   const isWithdraw = hasWord(text, withdrawWords) && Boolean(matchedGoal)
-  const debtContext =
-    matchedDebt && (hasWord(text, debtWords) || hasWord(text, collectWords) || hasWord(text, expenseWords) || /\bde\s+/.test(text))
-  const hasDebtKeyword = hasWord(text, ['deuda']) || hasWord(text, ['abone', 'abono', 'cancele'])
+  const isAmbiguousPay = hasWord(text, ambiguousPayWords)
+  const debtReference =
+    Boolean(matchedDebt) &&
+    (hasWord(text, debtWords) ||
+      hasWord(text, collectWords) ||
+      hasWord(text, expenseWords) ||
+      /\bde\s+/.test(text))
+  const hasDebtKeyword =
+    hasWord(text, ['deuda']) || hasWord(text, ['abone', 'abono', 'cancele'])
 
   if (isWithdraw) {
     draft.type = 'savings_withdrawal'
   } else if ((isDeposit && matchedGoal) || (hasWord(text, ['meta']) && matchedGoal)) {
     draft.type = 'savings_deposit'
-  } else if (debtContext || (matchedDebt && hasDebtKeyword)) {
+  } else if (debtReference || (matchedDebt && hasDebtKeyword)) {
     const isCollection =
       matchedDebt.direction === 'receivable' ||
-      (hasWord(text, collectWords) && !hasWord(text, ['pague', 'pago', 'abone', 'abono']))
+      (hasWord(text, collectWords) &&
+        !hasWord(text, ['pague', 'pago', 'abone', 'abono']))
     draft.type = isCollection ? 'debt_collection' : 'debt_payment'
   } else if (isExchange) {
     draft.type = 'exchange'
   } else if (isTransfer) {
     draft.type = 'transfer'
+  } else if (isAmbiguousPay) {
+    // Sin deuda en contexto, "me pagaron" es un ingreso.
+    draft.type = 'income'
   } else if (hasWord(text, incomeWords)) {
     draft.type = 'income'
   } else if (hasWord(text, expenseWords)) {
@@ -455,6 +501,24 @@ export function parseVoiceCommand(rawText, data = {}) {
       draft.target_account_id = matchedAccounts[1].id
     } else if (matchedAccounts.length === 1) {
       draft.account_id = matchedAccounts[0].id
+    }
+  }
+
+  // Comisiones por defecto alineadas al plan de finanzas:
+  // - Entre cuentas: sin comisión (0).
+  // - Cambio: 0,06 USDT solo si se vende USDT (origen USDT, destino VES/BCV).
+  if (feeAmount == null) {
+    if (draft.type === 'transfer') {
+      draft.fee_amount = 0
+      draft.fee_currency = null
+    } else if (draft.type === 'exchange' && draft.currency === 'USDT') {
+      const targetAccount = accounts.find((a) => a.id === draft.target_account_id)
+      const targetCurrency = targetAccount?.currency
+      const sellsUsdt = !targetCurrency || targetCurrency !== 'USDT'
+      if (sellsUsdt) {
+        draft.fee_amount = 0.06
+        draft.fee_currency = 'USDT'
+      }
     }
   }
 

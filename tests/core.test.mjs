@@ -13,7 +13,7 @@ globalThis.localStorage = {
 const eng = await import('../src/lib/ledger/localEngine.js')
 const selectors = await import('../src/lib/ledger/selectors.js')
 const fees = await import('../src/lib/fees.js')
-const { parseVoiceCommand } = await import('../src/lib/ledger/voiceParser.js')
+const { parseVoiceCommand, normalizeSpeechText } = await import('../src/lib/ledger/voiceParser.js')
 const { LOCAL_KEY_V2 } = await import('../src/lib/ledger/constants.js')
 const privacy = await import('../src/lib/privacy.js')
 
@@ -306,6 +306,105 @@ test('voz: frases a borrador', () => {
   assert.equal(ayer.draft.amount, 50.3)
   assert.equal(ayer.draft.currency, 'USD_BCV')
   assert.match(ayer.draft.date, /^\d{4}-\d{2}-\d{2}$/)
+})
+
+test('voz: variantes del reconocedor y comisiones por defecto', () => {
+  // Normalización pura (sin depender del parser).
+  assert.equal(normalizeSpeechText('U ese de'), 'usdt')
+  assert.equal(normalizeSpeechText('pago movi'), 'pago movil')
+  assert.equal(normalizeSpeechText('Pagomovil'), 'pago movil')
+  assert.equal(normalizeSpeechText('Binan'), 'binance')
+  assert.equal(normalizeSpeechText('Viletera binance'), 'billetera binance')
+  assert.equal(normalizeSpeechText('50 bolos'), '50 bolivares')
+  assert.equal(normalizeSpeechText('50 ves'), '50 bolivares')
+
+  const s = fresh()
+  const vest = s.accounts.find((a) => a.currency === 'VES')
+  const usdt = s.accounts.find((a) => a.currency === 'USDT')
+  const methods = Object.fromEntries(s.payment_methods.map((m) => [m.kind, m]))
+  const state = eng.loadLocalData()
+
+  // Confusiones frecuentes del reconocedor.
+  const usd = parseVoiceCommand('Recibí 20 u ese de por freelance en Binance', state)
+  assert.equal(usd.draft.type, 'income')
+  assert.equal(usd.draft.currency, 'USDT')
+  assert.equal(usd.draft.amount, 20)
+  assert.equal(usd.draft.account_id, usdt.id)
+
+  const movi = parseVoiceCommand('Gasté 80 bolos en comida con pago movi', state)
+  assert.equal(movi.draft.currency, 'VES')
+  assert.equal(movi.draft.amount, 80)
+  assert.equal(movi.draft.method_id, methods.pago_movil.id)
+
+  // "me pagaron" sin deuda en contexto: es un ingreso.
+  const ingreso = parseVoiceCommand('Me pagaron 100 USDT por un trabajo', state)
+  assert.equal(ingreso.draft.type, 'income')
+  assert.equal(ingreso.draft.amount, 100)
+
+  // "entre cuentas" es transferencia sin comisión automática.
+  const transfer = parseVoiceCommand(
+    'Transferí 40 bolívares entre cuentas del banco a binance',
+    state
+  )
+  assert.equal(transfer.draft.type, 'transfer')
+  assert.equal(transfer.draft.amount, 40)
+  assert.equal(transfer.draft.fee_amount, 0)
+  assert.ok(transfer.draft.account_id)
+  assert.ok(transfer.draft.target_account_id)
+
+  // Cambio: 0,06 USDT solo al vender USDT.
+  const cambioVenta = parseVoiceCommand('Cambié 100 USDT a bolívares a 52,30', state)
+  assert.equal(cambioVenta.draft.fee_amount, 0.06)
+  assert.equal(cambioVenta.draft.fee_currency, 'USDT')
+
+  const cambioCompra = parseVoiceCommand('Cambié 5000 bolívares a USDT a 52,30', state)
+  assert.equal(cambioCompra.draft.type, 'exchange')
+  assert.equal(cambioCompra.draft.fee_amount, null)
+  assert.equal(cambioCompra.draft.currency, 'VES')
+
+  // Comisión explícita manda sobre el valor por defecto.
+  const conComision = parseVoiceCommand(
+    'Cambié 100 USDT a bolívares a 52,30 con comisión de 1',
+    state
+  )
+  assert.equal(conComision.draft.fee_amount, 1)
+
+  // Cuenta de origen en cambio: el saldo puede validarse después.
+  const origen = parseVoiceCommand(
+    'Cambié 100 USDT a bolívares a 52,30 desde binance',
+    state
+  )
+  assert.equal(origen.draft.account_id, usdt.id)
+  assert.equal(origen.draft.fee_amount, 0.06)
+})
+
+test('voz: "me pagaron" con deuda en contexto es cobro/abono', () => {
+  const s = fresh()
+  const usdt = s.accounts.find((a) => a.currency === 'USDT')
+  // Sin `account_id` no se genera el desembolso (evita necesitar saldo).
+  const cobrable = eng.createDebt({
+    direction: 'receivable',
+    creditor: 'María',
+    description: 'Prestamo',
+    total_amount: 100,
+    currency: 'USDT',
+    date: '2026-12-15',
+    fee_amount: 0,
+  }).debt
+  assert.ok(usdt)
+  const state = eng.loadLocalData()
+
+  const cobro = parseVoiceCommand('Me pagaron 40 USDT de la deuda de María', state)
+  assert.equal(cobro.draft.type, 'debt_collection')
+  assert.equal(cobro.draft.debt_id, cobrable.id)
+  assert.equal(cobro.draft.amount, 40)
+
+  // Sin la deuda en los datos, vuelve a ser ingreso.
+  const ingreso = parseVoiceCommand('Me pagaron 40 USDT de la deuda de María', {
+    ...state,
+    debts: [],
+  })
+  assert.equal(ingreso.draft.type, 'income')
 })
 
 test('categorías: crear, editar y evitar duplicados', () => {

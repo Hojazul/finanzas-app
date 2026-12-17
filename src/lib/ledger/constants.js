@@ -1,5 +1,17 @@
 export const CURRENCIES = ['USDT', 'VES', 'USD_BCV']
 
+/**
+ * Idioma del reconocimiento de voz (Web Speech API).
+ * `es-419` (español latinoamericano) tiene mejor soporte que `es-VE`;
+ * `es-ES` queda como fallback si el navegador rechaza el primero.
+ */
+export const SPEECH_RECOGNITION_LANG = 'es-419'
+export const SPEECH_RECOGNITION_FALLBACK_LANG = 'es-ES'
+export const SPEECH_RECOGNITION_LANGS = [
+  SPEECH_RECOGNITION_LANG,
+  SPEECH_RECOGNITION_FALLBACK_LANG,
+]
+
 export const CURRENCY_LABELS = {
   USDT: 'USDT',
   VES: 'Bs.',

@@ -2,7 +2,7 @@
 
 Fecha: 2026-12-16
 Proyecto: Finanzas App (USDT, Bs. y $ BCV)
-Estado: fase 1 completada (2026-12-17); fases 2–4 pendientes.
+Estado: fases 1–4 completadas (2026-12-17); pendiente solo la matriz manual en dispositivos.
 Relación: complementa `docs/archive/PLAN_MEJORAS_FINANZAS.md` (ya completado), enfocándose solo en el registro por voz. Se implementa **después** de ese plan.
 
 ## Decisiones acordadas
@@ -301,6 +301,8 @@ Se ejecutan después de completar `docs/archive/PLAN_MEJORAS_FINANZAS.md`.
 
 ### Fase 2: Flujo y UI del panel
 
+> Completada el 2026-12-17 en `src/hooks/useSpeechRecognition.js` y `src/components/VoiceMovementPanel.jsx`: `continuous = true` como mejor esfuerzo, `start({ append, baseText })` para seguir dictando sobre el texto editable, botones Seguir dictando / Reintentar / Limpiar / Usar texto, chequeo de `isSecureContext`, aviso de `navigator.onLine` y nota de privacidad. El texto nunca se borra al fallar. `npm test` (12) y `npm run build` en verde.
+
 - Sincronizar el campo editable con la transcripción.
 - Quitar la interpretación automática al primer resultado final.
 - Agregar “Seguir dictando”, “Interpretar comando”, “Reintentar”, “Limpiar”.
@@ -310,6 +312,8 @@ Se ejecutan después de completar `docs/archive/PLAN_MEJORAS_FINANZAS.md`.
 
 ### Fase 3: Idioma y parser
 
+> Completada el 2026-12-17. Idioma en `constants.js` (`SPEECH_RECOGNITION_LANGS`: `es-419` y fallback `es-ES`); el hook reintenta una vez si el navegador responde `language-not-supported`. `normalizeSpeechText()` corrige confusiones del reconocedor (`u ese de`, `bolos`, `pago movi`, `pagomovil`, `binan`, `viletera`) antes de parsear. Parser: `me pagaron` es ingreso sin deuda en contexto y cobro/abono con deuda; `entre cuentas`/`entre mis cuentas` es transferencia; comisiones por defecto alineadas (transferencia 0; cambio 0,06 USDT solo al vender USDT). Alternativas (`maxAlternatives = 3`) se ofrecen como sugerencias en el borrador solo si hay advertencias o campos faltantes. 14 tests en verde y build OK.
+
 - Usar `es-419` por defecto con fallback `es-ES` como constante en `constants.js` (sin UI de Ajustes).
 - Probar `es-VE` como validación opcional; no bloquea.
 - Auditar `voiceParser.js`, corregir el conflicto de `me pagaron`, agregar “entre cuentas” y alinear comisiones con el plan de finanzas; ampliar solo sinónimos y normalización faltantes.
@@ -317,10 +321,30 @@ Se ejecutan después de completar `docs/archive/PLAN_MEJORAS_FINANZAS.md`.
 
 ### Fase 4: Pruebas y validación
 
+> Completada el 2026-12-17 en lo automatizable. `npm test` pasa 14/14 (incluye normalización pura de variantes del reconocedor, `me pagaron` con/sin deuda y comisiones por defecto del cambio/transferencia) y `npm run build` compila sin errores. La matriz manual se deja como checklist abajo; requiere ejecutarse en los dispositivos reales porque depende del micrófono y del servicio de voz de cada navegador.
+
 - Pruebas unitarias del parser y helpers puros con variantes de voz (el hook no tiene pruebas de React en esta iteración).
 - Pruebas manuales por navegador y dispositivo.
 - Probar permisos, offline, doble toque, toggle, pausas, errores, texto parcial y limpieza con resultado tardío.
 - Ejecutar `npm test` y `npm run build`.
+
+#### Matriz manual (marcar al validar)
+
+| Caso | Chrome escritorio | Edge escritorio | Chrome Android | Firefox | Safari/iOS |
+|---|---|---|---|---|---|
+| Micrófono inicia y transcribe | [ ] | [ ] | [ ] | n/a | [ ] |
+| Toggle: tocar inicia, tocar detiene | [ ] | [ ] | [ ] | n/a | [ ] |
+| Doble toque rápido no duplica sesión | [ ] | [ ] | [ ] | n/a | [ ] |
+| Frase larga con pausas conserva texto | [ ] | [ ] | [ ] | n/a | [ ] |
+| “Seguir dictando” acumula la frase | [ ] | [ ] | [ ] | n/a | [ ] |
+| Permiso de micrófono denegado muestra error | [ ] | [ ] | [ ] | n/a | [ ] |
+| Micrófono ocupado (`audio-capture`) | [ ] | [ ] | [ ] | n/a | [ ] |
+| Sin conexión / VPN: aviso y modo texto | [ ] | [ ] | [ ] | [ ] | [ ] |
+| Texto parcial conservado al cortar la sesión | [ ] | [ ] | [ ] | n/a | [ ] |
+| Limpiar no se repuebla con resultado tardío | [ ] | [ ] | [ ] | n/a | [ ] |
+| Interpretar abre borrador sin guardar | [ ] | [ ] | [ ] | [ ] | [ ] |
+| Alternativas como sugerencias si faltan campos | [ ] | [ ] | [ ] | n/a | [ ] |
+| Confirmar movimiento desde el borrador | [ ] | [ ] | [ ] | [ ] | [ ] |
 
 ## 8. Pruebas
 
@@ -342,6 +366,8 @@ En `tests/core.test.mjs`:
 - “Entre cuentas” / “entre mis cuentas” y comisiones por defecto alineadas al plan de finanzas.
 - Sugerencia de alternativas sin selección automática (si se implementa la UI).
 - Helpers puros de sesión/limpieza si se extraen del hook.
+
+> Fase 3 (2026-12-17): cubierto en `voz: variantes del reconocedor y comisiones por defecto` y `voz: "me pagaron" con deuda en contexto es cobro/abono`. La UI de alternativas no tiene test propio (se valida en la matriz manual).
 
 ### Manuales
 
