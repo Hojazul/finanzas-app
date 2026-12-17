@@ -351,15 +351,20 @@ export default function Debts({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
-            <input
-              type="checkbox"
-              checked={showArchived}
-              onChange={(e) => setShowArchived(e.target.checked)}
-              className="rounded border-border-strong accent-accent"
-            />
-            Mostrar archivados
-          </label>
+          <button
+            type="button"
+            onClick={() => setShowArchived((prev) => !prev)}
+            aria-pressed={showArchived}
+            aria-label={showArchived ? 'Ocultar archivados' : 'Mostrar archivados'}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+              showArchived
+                ? 'border-border bg-surface-subtle text-ink'
+                : 'border-transparent text-ink-subtle hover:bg-surface-subtle/60 hover:text-ink'
+            }`}
+          >
+            <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Mostrar archivados</span>
+          </button>
           <button
             type="button"
             onClick={openCreateForm}

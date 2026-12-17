@@ -13,6 +13,7 @@ import RateBar from './components/RateBar'
 import AuthModal from './components/AuthModal'
 import SettingsModal from './components/SettingsModal'
 import ToastContainer from './components/Toast'
+import LoadingOverlay from './components/LoadingOverlay'
 import Dashboard from './components/Dashboard'
 import Movements from './components/Movements'
 import Debts from './components/Debts'
@@ -34,6 +35,8 @@ export default function App() {
     user,
     data,
     loadingData,
+    dataReady,
+    firstLoad,
     toasts,
     lastSavedAt,
     addToast,
@@ -134,6 +137,7 @@ export default function App() {
         displayCurrency={displayCurrency}
         onChangeDisplayCurrency={setDisplayCurrency}
         loadingData={loadingData}
+        hideLoadingBadge={firstLoad}
         onOpenSettings={() => setShowSettings(true)}
         reminders={upcomingDebts}
         onNavigate={setTab}
@@ -175,6 +179,7 @@ export default function App() {
               bcvRate={bcvRate}
               displayCurrency={displayCurrency}
               loadingData={loadingData}
+              dataReady={dataReady}
               actions={actions}
               onNavigate={setTab}
             />
@@ -264,6 +269,7 @@ export default function App() {
       {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      <LoadingOverlay open={firstLoad} />
     </div>
     </PreferencesProvider>
     </PrivacyProvider>

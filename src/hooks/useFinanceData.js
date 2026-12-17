@@ -23,9 +23,11 @@ export function useFinanceData() {
   const [user, setUser] = useState(null)
   const [data, setData] = useState(() => loadLocalData())
   const [loadingData, setLoadingData] = useState(isSupabaseConfigured)
+  const [dataReady, setDataReady] = useState(!isSupabaseConfigured)
   const [toasts, setToasts] = useState([])
   const [lastSavedAt, setLastSavedAt] = useState(null)
   const userRef = useRef(null)
+  const sessionResolvedRef = useRef(!isSupabaseConfigured)
 
   useEffect(() => {
     userRef.current = user
@@ -48,9 +50,12 @@ export function useFinanceData() {
     try {
       const loaded = await api.fetchAllData(targetUser)
       setData(loaded)
+      setDataReady(true)
     } catch (err) {
       console.error(err)
       addToast(err.message || 'No se pudieron cargar los datos', 'error')
+      // Un fallo no debe dejar la UI bloqueada en el overlay.
+      setDataReady(true)
     } finally {
       setLoadingData(false)
     }
@@ -58,7 +63,7 @@ export function useFinanceData() {
 
   // Carga inicial (modo local si no hay Supabase/sesión)
   useEffect(() => {
-    reloadData(null)
+    if (sessionResolvedRef.current) reloadData(null)
   }, [reloadData])
 
   useEffect(() => {
@@ -70,6 +75,7 @@ export function useFinanceData() {
       const u = session?.user ?? null
       userRef.current = u
       setUser(u)
+      sessionResolvedRef.current = true
       reloadData(u)
     })
 
@@ -158,6 +164,8 @@ export function useFinanceData() {
     user,
     data,
     loadingData,
+    dataReady,
+    firstLoad: isSupabaseConfigured && !dataReady,
     toasts,
     lastSavedAt,
     addToast,

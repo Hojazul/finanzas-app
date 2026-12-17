@@ -53,6 +53,7 @@ export default function Dashboard({
   bcvRate,
   displayCurrency = 'USDT',
   loadingData = false,
+  dataReady = true,
   actions,
   onNavigate,
 }) {
@@ -183,11 +184,7 @@ export default function Dashboard({
       d.direction === 'receivable'
   )
 
-  const showSkeleton =
-    loadingData &&
-    accounts.length === 0 &&
-    movements.length === 0 &&
-    (data.debts || []).length === 0
+  const showSkeleton = loadingData && !dataReady
 
   const handleCreateAccount = async (e) => {
     e.preventDefault()
@@ -503,7 +500,19 @@ export default function Dashboard({
           </div>
         </div>
 
-        {periodSummary.categoryTotals.length === 0 ? (
+        {loadingData && !dataReady ? (
+          <div className="space-y-3 animate-pulse" aria-busy="true">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="h-3 w-24 rounded bg-surface-subtle" />
+                  <div className="h-3 w-16 rounded bg-surface-subtle" />
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-surface-subtle" />
+              </div>
+            ))}
+          </div>
+        ) : periodSummary.categoryTotals.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border py-8 text-center text-xs text-ink-subtle">
             No hay gastos registrados en este período.
           </div>

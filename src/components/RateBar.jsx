@@ -14,6 +14,7 @@ export default function RateBar({
   displayCurrency,
   onChangeDisplayCurrency,
   loadingData,
+  hideLoadingBadge = false,
   onOpenSettings,
   reminders = [],
   onNavigate,
@@ -122,7 +123,7 @@ export default function RateBar({
             <h1 className="truncate text-sm font-bold tracking-tight text-ink sm:text-base">
               Finanzas
             </h1>
-            {loadingData && (
+            {loadingData && !hideLoadingBadge && (
               <span className="inline-flex items-center gap-1 rounded-full bg-surface-subtle px-2 py-0.5 text-[10px] font-medium text-ink-muted">
                 <Loader2 className="h-3 w-3 animate-spin text-accent" />
                 <span className="hidden xs:inline">Cargando</span>
