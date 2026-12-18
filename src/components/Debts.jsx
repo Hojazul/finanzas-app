@@ -497,7 +497,7 @@ export default function Debts({
                     onClick={(e) => swipe.handleCardClick(e, debt.id)}
                     style={{ transform: `translateX(${swipe.getOffset(debt.id)}px)` }}
                     className={`touch-pan-y bg-surface p-4 sm:p-5 ${
-                      swipe.isDragging(debt.id) ? '' : 'transition-transform duration-200 ease-out'
+                      swipe.isDragging(debt.id) ? '' : 'transition-transform duration-[250ms] ease-[var(--motion-ease-drawer)]'
                     }`}
                   >
                 <div className="flex items-start gap-3">

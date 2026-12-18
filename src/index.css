@@ -202,7 +202,6 @@ html.dark {
     transform: none;
     transition-duration: 150ms;
   }
-
   @starting-style {
     .toast-item {
       transform: none;

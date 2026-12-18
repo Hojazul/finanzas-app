@@ -319,7 +319,7 @@ export default function Savings({
                     onClick={(e) => swipe.handleCardClick(e, goal.id)}
                     style={{ transform: `translateX(${swipe.getOffset(goal.id)}px)` }}
                     className={`touch-pan-y bg-surface p-4 sm:p-5 ${
-                      swipe.isDragging(goal.id) ? '' : 'transition-transform duration-200 ease-out'
+                      swipe.isDragging(goal.id) ? '' : 'transition-transform duration-[250ms] ease-[var(--motion-ease-drawer)]'
                     }`}
                   >
                 {/* Encabezado */}

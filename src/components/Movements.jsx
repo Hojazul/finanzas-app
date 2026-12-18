@@ -74,6 +74,9 @@ export default function Movements({
     offset: 0,
     horizontal: false,
     moved: false,
+    lastX: 0,
+    lastT: 0,
+    velocity: 0,
   })
   const suppressClickRef = useRef(false)
 
@@ -212,6 +215,9 @@ export default function Movements({
       offset: base,
       horizontal: false,
       moved: false,
+      lastX: touch.clientX,
+      lastT: e.timeStamp || Date.now(),
+      velocity: 0,
     }
     suppressClickRef.current = false
     if (swipeOpenId && swipeOpenId !== id) setSwipeOpenId(null)
@@ -220,6 +226,8 @@ export default function Movements({
   const handleRowTouchMove = (e, id) => {
     const start = swipeStartRef.current
     if (start.id !== id) return
+    // Multi-touch: se ignora cualquier dedo extra una vez iniciado el gesto.
+    if (e.touches && e.touches.length > 1) return
     const touch = e.touches?.[0]
     if (!touch) return
     const dx = touch.clientX - start.x
@@ -234,7 +242,24 @@ export default function Movements({
       }
     }
     start.moved = true
-    const nextOffset = Math.min(SWIPE_ACTION_WIDTH, Math.max(0, start.base + dx))
+
+    const now = e.timeStamp || Date.now()
+    const dt = Math.max(1, now - (start.lastT || now))
+    if (now !== start.lastT) {
+      start.velocity = (touch.clientX - (start.lastX ?? touch.clientX)) / dt
+      start.lastX = touch.clientX
+      start.lastT = now
+    }
+
+    const raw = start.base + dx
+    let nextOffset
+    if (raw > SWIPE_ACTION_WIDTH) {
+      nextOffset = SWIPE_ACTION_WIDTH + (raw - SWIPE_ACTION_WIDTH) * 0.2
+    } else if (raw < 0) {
+      nextOffset = raw * 0.2
+    } else {
+      nextOffset = raw
+    }
     start.offset = nextOffset
     setSwipeDrag({ id, offset: nextOffset })
   }
@@ -243,7 +268,10 @@ export default function Movements({
     const start = swipeStartRef.current
     if (start.id !== id) return
     if (start.moved) {
-      setSwipeOpenId(start.offset > SWIPE_ACTION_WIDTH / 2 ? id : null)
+      // Flick (velocidad > 0.11 px/ms) o pasar de la mitad abre la tarjeta.
+      const flick = (start.velocity || 0) > 0.11
+      const passedHalf = start.offset > SWIPE_ACTION_WIDTH / 2
+      setSwipeOpenId(flick || passedHalf ? id : null)
       suppressClickRef.current = true
       window.setTimeout(() => {
         suppressClickRef.current = false
@@ -251,6 +279,7 @@ export default function Movements({
     }
     setSwipeDrag(null)
     start.id = null
+    start.velocity = 0
   }
 
   const handleRowClick = (e, id) => {
@@ -545,7 +574,7 @@ export default function Movements({
                       onTouchCancel={(e) => handleRowTouchEnd(e, m.id)}
                       style={{ transform: `translateX(${swipeOffset}px)` }}
                       className={`relative touch-pan-y bg-surface px-4 py-3.5 sm:px-5 sm:hover:bg-surface-subtle/40 ${
-                        isDragging ? '' : 'transition-transform duration-200 ease-out'
+                        isDragging ? '' : 'transition-transform duration-[250ms] ease-[var(--motion-ease-drawer)]'
                       }`}
                     >
                   <div className="flex items-start gap-3">
