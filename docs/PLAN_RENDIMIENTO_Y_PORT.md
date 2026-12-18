@@ -97,6 +97,29 @@ La hipótesis inicial era que un port a Flutter u otro framework resolvería la 
 
 **Cómo medir:** en el móvil, abrir la app, usar 2–3 minutos (cambiar de sección, abrir/cerrar formularios, guardar y dictar) y revisar **Ajustes → Rendimiento**. Las muestras sobreviven a recargas del mismo dispositivo.
 
+#### Línea base medida (Chrome, 18/12/2026, v1.4.1 · 02de358)
+
+| Métrica | n | p50 | p95 | máx |
+|---|---|---|---|---|
+| App lista (bundle → primer pintado) | 1 | 171 ms | — | 171 ms |
+| Carga inicial de datos (7 tablas) | 5 | **1,06 s** | 1,79 s | 1,79 s |
+| Recarga tras guardar (7 tablas) | 5 | **1,06 s** | 1,79 s | 1,79 s |
+| Guardar: escritura | 1 | 67 ms | — | 67 ms |
+| Guardar: total hasta cerrar modal | 1 | **215 ms** | — | 215 ms |
+| Abrir modal (clic → visible) | 16 | 45 ms | 164 ms | 164 ms |
+| Cambiar de sección | 16 | 104 ms | 924 ms | 924 ms |
+| Tareas largas (> 50 ms) | 57 | 86 ms | 795 ms | 923 ms |
+
+Red: JS 198 KB comprimido (1.064 KB sin comprimir); TTFB 106 ms; DOM 155 ms.
+
+**Lecturas:**
+
+1. `save.total` (215 ms) ≈ `save.write` (67 ms) + refetch; el modal espera al refetch. La Fase 1 debe bajar el cierre a ~tolerancia de la escritura.
+2. La recarga de las 7 tablas cuesta ~1 s de mediana y casi 1,8 s en el peor caso, tanto al cargar como tras guardar. Es el cuello de botella dominante junto con las tareas largas.
+3. Cambiar de sección llega a 924 ms en el peor caso: se confirma el problema de montaje de componentes grandes.
+4. 57 tareas largas con p95 de 795 ms implican trabajo de hilo principal; falta discriminar cuántas ocurren durante el dictado frente a navegación o guardado (la métrica de longtask no distingue contexto).
+5. TTFB 106 ms y 171 ms hasta pintar indican que el arranque no es el problema principal: el coste está en hidratar datos y montar secciones.
+
 ### Fase 1 — Percepción de velocidad al guardar (1–2 días)
 
 - Resolver la promesa de `actions.*` al terminar la escritura, no al terminar el refetch.
