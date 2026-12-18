@@ -434,9 +434,9 @@ export default function VoiceMovementPanel({
               Toca para grabar. Luego decide con Aceptar o Cancelar. Esc cancela.
             </p>
           )}
-          {/* El modo alternativo solo se ofrece si el principal no está
-              disponible o no hay conexión. */}
-          {(!cloudActive || !cloudReady || offline) && (
+          {/* El modo alternativo solo se ofrece cuando es útil: sin conexión
+              o cuando el modo principal no está disponible. */}
+          {(cloudActive ? !cloudReady || offline : !offline && cloudReady) && (
             <button
               type="button"
               onClick={toggleCloud}
