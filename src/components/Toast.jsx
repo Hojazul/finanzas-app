@@ -14,10 +14,9 @@ export default function ToastContainer({ toasts, onDismiss }) {
           <div
             key={t.id}
             role="status"
-            className={`pointer-events-auto flex w-full max-w-sm items-center justify-between gap-3 rounded-xl px-4 py-3 text-xs font-semibold shadow-xl transition ${
-              isError
-                ? 'bg-negative text-white'
-                : 'bg-ink text-bg'
+            data-leaving={t.leaving ? 'true' : 'false'}
+            className={`toast-item pointer-events-auto flex w-full max-w-sm items-center justify-between gap-3 rounded-xl px-4 py-3 text-xs font-semibold shadow-xl ${
+              isError ? 'bg-negative text-white' : 'bg-ink text-bg'
             }`}
           >
             <div className="flex items-center gap-2.5">
@@ -32,7 +31,7 @@ export default function ToastContainer({ toasts, onDismiss }) {
               type="button"
               onClick={() => onDismiss(t.id)}
               aria-label="Cerrar notificación"
-              className="rounded p-0.5 opacity-70 hover:opacity-100"
+              className="press -mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg opacity-70 hover:bg-white/10 hover:opacity-100"
             >
               <X className="h-3.5 w-3.5" />
             </button>

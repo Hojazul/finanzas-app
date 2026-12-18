@@ -149,6 +149,44 @@ html.dark {
   animation: motion-pulse 2s linear infinite;
 }
 
+/* --- Toasts: entrada y salida por el mismo borde -------------------------- */
+.toast-item {
+  transform: translateY(0);
+  opacity: 1;
+  transition: transform 400ms var(--motion-ease-out),
+    opacity 400ms var(--motion-ease-out);
+}
+
+@starting-style {
+  .toast-item {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+}
+
+.toast-item[data-leaving='true'] {
+  transform: translateY(100%);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-item {
+    transform: none;
+    transition-duration: 150ms;
+  }
+
+  @starting-style {
+    .toast-item {
+      transform: none;
+      opacity: 0;
+    }
+  }
+
+  .toast-item[data-leaving='true'] {
+    transform: none;
+  }
+}
+
 /* --- Modales: bottom sheet en móvil, ventana centrada en sm+ --------------- */
 .modal-backdrop {
   opacity: 1;
