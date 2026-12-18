@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Calculator, Loader2, Tag } from 'lucide-react'
+import { Calculator, Loader2, Tag, X } from 'lucide-react'
 import AmountInput from './AmountInput'
 import {
   formatCurrency,
@@ -993,11 +993,16 @@ export default function MovementForm({
               <button
                 type="button"
                 onClick={openCalculator}
+                aria-label="Calcular desde otra moneda"
+                aria-expanded={calcOpen}
                 title="Calcular desde otra moneda"
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline"
+                className={`inline-flex h-6 w-6 items-center justify-center rounded-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  calcOpen
+                    ? 'bg-accent-soft text-accent'
+                    : 'text-ink-subtle hover:bg-surface-subtle hover:text-accent'
+                }`}
               >
-                <Calculator className="h-3 w-3" />
-                Calcular
+                <Calculator className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
@@ -1042,12 +1047,6 @@ export default function MovementForm({
           </div>
         )}
       </div>
-
-      {mode === 'income' && (
-        <p className="text-[11px] text-ink-subtle">
-          Los ingresos no generan comisión: el monto completo entra a la cuenta.
-        </p>
-      )}
 
       {showCalculator && calcOpen && (
         <div className="space-y-2.5 rounded-xl border border-border bg-surface-subtle/60 p-3">
@@ -1178,11 +1177,9 @@ export default function MovementForm({
         </div>
       )}
 
-      {(conversionPair.needsParallel || conversionPair.needsBcv) && (
+      {conversionPair.needsParallel && conversionPair.needsBcv && (
         <p className="text-[11px] text-ink-subtle">
-          {conversionPair.needsParallel && conversionPair.needsBcv
-            ? 'Se usan ambas tasas para convertir entre USDT y $ BCV vía bolívares.'
-            : 'Puedes ajustar la tasa usada para esta operación.'}
+          Se usan ambas tasas para convertir entre USDT y $ BCV vía bolívares.
         </p>
       )}
 
@@ -1225,10 +1222,15 @@ export default function MovementForm({
             {onAddCategory && (
               <button
                 type="button"
-                onClick={() => setShowNewCat((v) => !v)}
+                onClick={() => {
+                  setShowNewCat((v) => !v)
+                  setNewCatName('')
+                  setError('')
+                }}
+                aria-expanded={showNewCat}
                 className="flex items-center gap-1 text-xs font-medium text-accent hover:underline"
               >
-                <Tag className="h-3 w-3" /> Nueva categoría
+                <Tag className="h-3 w-3" /> {showNewCat ? 'Cerrar' : 'Nueva categoría'}
               </button>
             )}
           </div>
@@ -1266,6 +1268,18 @@ export default function MovementForm({
                   className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-50"
                 >
                   {creatingCat ? '...' : 'Crear'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowNewCat(false)
+                    setNewCatName('')
+                    setError('')
+                  }}
+                  aria-label="Cancelar nueva categoría"
+                  className="inline-flex items-center justify-center rounded-lg border border-border bg-surface px-2 py-1.5 text-ink-muted hover:text-ink"
+                >
+                  <X className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>

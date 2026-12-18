@@ -26,8 +26,18 @@ const TABS = [
   { id: 'savings', label: 'Ahorro', icon: PiggyBank },
 ]
 
+const TAB_IDS = TABS.map((t) => t.id)
+
+/** La sección activa vive en el hash de la URL: sobrevive a recargas y al
+ *  botón atrás del navegador sin añadir un router. */
+function readTabFromHash() {
+  if (typeof window === 'undefined') return 'dashboard'
+  const raw = window.location.hash.replace(/^#\/?/, '').trim()
+  return TAB_IDS.includes(raw) ? raw : 'dashboard'
+}
+
 export default function App() {
-  const [tab, setTab] = useState('dashboard')
+  const [tab, setTab] = useState(readTabFromHash)
   const [showAuth, setShowAuth] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
 
@@ -92,6 +102,23 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('finanzas_display_currency', displayCurrency)
   }, [displayCurrency])
+
+  // Al cambiar de sección se vuelve arriba y no se hereda el scroll de la
+  // anterior. Cada pestaña se guarda en el hash para conservarla al recargar.
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    if (window.location.hash !== `#${tab}`) {
+      window.history.replaceState(null, '', `#${tab}`)
+    }
+    window.scrollTo(0, 0)
+  }, [tab])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const onHashChange = () => setTab(readTabFromHash())
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
 
   useEffect(() => {
     writeHideAmounts(hideAmounts)
