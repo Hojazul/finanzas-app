@@ -246,7 +246,7 @@ export default function MovementForm({
   const [feeTouched, setFeeTouched] = useState(
     initial.fee_amount !== undefined && initial.fee_amount !== null && initial.fee_amount !== ''
   )
-  const [feeAmount, setFeeAmount] = useState(() => {
+  const [feeDraft, setFeeDraft] = useState(() => {
     if (initial.fee_amount !== undefined && initial.fee_amount !== null && initial.fee_amount !== '') {
       return amountToInput(initial.fee_amount)
     }
@@ -352,34 +352,34 @@ export default function MovementForm({
     return amountNum
   }, [amountNum, mode, goal, account, effectiveRate, effectiveBcv])
 
-  useEffect(() => {
-    // Los ingresos nunca generan comisión.
-    if (mode === 'income') {
-      setFeeAmount('0')
-      return
+  // La comisión se deriva en render (antes era un useEffect que re-renderizaba
+  // en cada tecla). `feeDraft` guarda lo último que se mostró al usuario para
+  // no pisar lo que escribe mientras el monto cambia; `feeTouched` indica que
+  // la escribió él y ya no se recalcula sola.
+  const methodForFee = paymentMethods.find((m) => m.id === methodId)
+  const feeAmount = useMemo(() => {
+    if (feeTouched) return feeDraft
+    if (mode === 'income') return '0'
+    if (mode === 'transfer') return '0'
+    if (mode === 'exchange' && accountCurrency === 'USDT') {
+      return amountToInput(round4(getExchangeDefaultFee('USDT')))
     }
-    if (mode === 'transfer') {
-      if (!feeTouched) setFeeAmount('0')
-      return
-    }
-    if (mode === 'exchange') {
-      if (accountCurrency === 'USDT') {
-        if (!feeTouched) {
-          setFeeAmount(amountToInput(round4(getExchangeDefaultFee('USDT'))))
-        }
-        return
-      }
-      if (feeTouched) return
-      const method = paymentMethods.find((m) => m.id === methodId)
-      const calculated = calcFee(method, feeBase, accountCurrency)
-      setFeeAmount(amountToInput(round4(calculated)))
-      return
-    }
-    if (feeTouched) return
-    const method = paymentMethods.find((m) => m.id === methodId)
-    const calculated = calcFee(method, feeBase, accountCurrency)
-    setFeeAmount(amountToInput(round4(calculated)))
-  }, [feeTouched, methodId, feeBase, accountCurrency, paymentMethods, mode])
+    const calculated = calcFee(methodForFee, feeBase, accountCurrency)
+    return amountToInput(round4(calculated))
+  }, [
+    feeTouched,
+    feeDraft,
+    mode,
+    accountCurrency,
+    methodForFee,
+    feeBase,
+  ])
+
+  const changeFee = (next) => {
+    setFeeTouched(true)
+    setFeeDraft(next)
+    setError('')
+  }
 
   const isDebtMode = mode === 'debt_payment' || mode === 'debt_collection'
 
@@ -1193,11 +1193,7 @@ export default function MovementForm({
             </label>
             <AmountInput
               value={feeAmount}
-              onChange={(e) => {
-                setFeeAmount(e.target.value)
-                setFeeTouched(true)
-                setError('')
-              }}
+              onChange={(e) => changeFee(e.target.value)}
               className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
             />
           </div>

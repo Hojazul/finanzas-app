@@ -129,6 +129,41 @@ Red: JS 198 KB comprimido (1.064 KB sin comprimir); TTFB 106 ms; DOM 155 ms.
 
 **Criterio de aceptación:** el modal se cierra de inmediato; la recarga no bloquea la interacción; los datos quedan consistentes.
 
+#### Implementado (Fase 1)
+
+- `src/lib/optimistic.js`: traduce el resultado que ya devuelve cada RPC/acción local
+  (`{ movement, legs }`, `{ debt, movement }`, `{ goal }`, `action`, registros de cuenta,
+  categoría y método) en el estado de la app. Si el resultado no encaja, se deja el estado
+  intacto y la recarga en segundo plano corrige.
+- `useFinanceData.run()`: ya no espera el refetch. Aplica el resultado al instante y programa
+  una **recarga silenciosa** (sin `loadingData`, sin overlay) agrupada a 700 ms, de modo que
+  guardar varios movimientos seguidos hace una sola recarga.
+- `addMovements` (lotes de voz): aplica cada movimiento guardado y agenda una sola recarga.
+- Se conserva la garantía de consistencia: la recarga completa sigue ocurriendo, solo que ya
+  no bloquea el cierre del modal.
+- `MovementForm`: la comisión dejó de ser un `useEffect` que se disparaba en cada tecla. Ahora
+  se deriva en render (`feeAmount`) y solo se guarda el borrador cuando el usuario la edita
+  (`feeTouched`). Resultado: un render menos por pulsación y mismo comportamiento (probado:
+  100 → mínimo 14, 10.000 → 30, valor manual 77 se respeta al cambiar el monto).
+- `tests/optimistic.test.mjs`: 10 pruebas nuevas (inserción, no duplicar por id, anulación,
+  deuda con y sin movimiento, cierre de apartado archivado/eliminado, categorías y métodos,
+  resultados desconocidos, orden de cuentas).
+
+**Medición tras la Fase 1 (Chrome móvil emulado, modo local):**
+
+| Acción | Antes | Después |
+|---|---|---|
+| Guardar: escritura | 67 ms | 16–19 ms |
+| Guardar: total hasta cerrar modal | **215 ms** | **9,8–19,5 ms** |
+| Anular movimiento | ~215 ms | 9,8 ms |
+| Crear categoría | ~215 ms | 11,7 ms |
+| Crear deuda / apartado | ~215 ms | 7–28 ms |
+
+**Pendiente para cerrar Fase 1 al 100%:** confirmar los mismos números contra Supabase en el
+móvil real (la latencia de red de las RPC es la única diferencia esperada), y decidir si más
+adelante se añade refetch selectivo por tabla para bajar también el coste de la recarga
+silenciosa en segundo plano.
+
 ### Fase 2 — Montaje de formularios y secciones (3–5 días)
 
 - Crear un índice derivado del libro (balances, estados de deuda/meta) calculado **una vez** por cambio de `data` y compartido entre secciones.
