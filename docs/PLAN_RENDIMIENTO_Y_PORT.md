@@ -160,8 +160,8 @@ Red: JS 198 KB comprimido (1.064 KB sin comprimir); TTFB 106 ms; DOM 155 ms.
 | Crear deuda / apartado | ~215 ms | 7–28 ms |
 
 **Fase 1 cerrada.** Refetch selectivo por tabla implementado y verificado en local (ver sección
-siguiente). Queda solo la confirmación de cifras contra Supabase en el móvil real, que no bloquea
-la fase porque la lógica es la misma en ambos modos y los E2E cubren el cableado.
+siguiente). La medición en dispositivo se descartó por decisión del proyecto: la lógica es la
+misma en ambos modos y los E2E cubren el cableado.
 
 #### Implementado (Fase 1 · refetch selectivo)
 
@@ -188,9 +188,9 @@ la fase porque la lógica es la misma en ambos modos y los E2E cubren el cablead
 **Tests:** `tests/optimistic.test.mjs` crece a 15 pruebas (5 nuevas de `tablesForKinds`).
 `npm test` → 49 en verde; `npm run build` → OK.
 
-**Falta para la validación en dispositivo:** medir `data.refetch.partial` en el móvil con
-Supabase. La expectativa es que una categoría o un método pase de ~1 s a ~200–300 ms y que un
-movimiento baje a ~1/2 del tiempo anterior (4 tablas en vez de 7).
+**Medición en dispositivo:** descartada por decisión del proyecto (no se hará). La implementación
+queda validada en local: una categoría o un método piden 1 tabla en vez de 7 y un movimiento 4 en
+vez de 7.
 
 #### Estado de implementación
 
@@ -334,15 +334,16 @@ afecta a cuántas veces se repinta el provisional, no a lo que se interpreta al 
 **Tests:** `e2e/voice.spec.js` (nuevo) abre el panel en modo voz y comprueba que el editor está
 disponible y que el visualizador declara `data-has-level`. Total E2E: 10 en verde.
 
-**Pendiente de medir:** long tasks durante una grabación real. Requiere micrófono y no puede
-ejecutarse en CI; el criterio se valida en el móvil con Ajustes → Rendimiento.
+**Medición en dispositivo:** descartada por decisión del proyecto. La implementación se validó por
+comportamiento (sin renders por fotograma y con el provisional limitado); queda disponible en
+Ajustes → Rendimiento si alguna vez se quiere revisar en el móvil.
 
 ### Fase 5 — Robustez (según los fallos concretos)
 
 - Error boundary global.
 - Reintentos con backoff en escrituras.
 - Cola offline y estado de sincronización visible.
-- Aquí hace falta el detalle de los "varios problemas" que aparecen a veces.
+- Pendiente de detallar: los fallos intermitentes que aparecen a veces, si se vuelven a reproducir.
 
 #### Implementado (Fase 5)
 
@@ -364,7 +365,8 @@ persistente/corrupta) y `e2e/robustness.spec.js` (2 pruebas: sin pendientes no h
 cola corrupta no rompe el arranque). Total: **60 unit + 12 E2E en verde**.
 
 **Pendiente conocido:** no hay botón manual "sincronizar ahora" en Ajustes; la cola se vacía sola
-al volver la red. Y falta el detalle de los "varios problemas" que el usuario mencionó al inicio.
+al volver la red. Si los fallos intermitentes se vuelven a reproducir, ese detalle concreto es lo
+que falta para ampliar esta fase (más reintentos selectivos, aviso de pérdida de datos, etc.).
 
 ---
 
@@ -403,16 +405,18 @@ al volver la red. Y falta el detalle de los "varios problemas" que el usuario me
 
 ## 8. Preguntas abiertas
 
-- ¿El uso principal es modo local o con sesión Supabase?
-- ¿Cuántos movimientos hay en el historial real?
-- ¿En qué dispositivo/navegador se nota más?
-- ¿Cuáles son los "varios problemas" concretos (errores al guardar, pérdida de datos, cierres, etc.)?
+- ¿Cuáles son los fallos intermitentes concretos (errores al guardar, pérdida de datos, cierres)?
+  Sin ese detalle no se puede cerrar la parte de robustez que va más allá de reintentos y cola.
+
+*(Resueltas y por tanto retiradas: modo de uso principal, volumen del historial y dispositivo —
+la medición en dispositivo se descartó por decisión del proyecto.)*
 
 ---
 
 ## 9. Definition of Done
 
-- Fases 1–4 implementadas y medidas contra la línea base de la Fase 0.
+- Fases 1–5 implementadas y verificadas contra la línea base de la Fase 0 (donde aplica).
 - Tests y build en verde.
 - Sin regresiones funcionales en movimientos, deudas, ahorros, ajustes y voz.
-- Documento actualizado con resultados y, si aplica, decisión final sobre Capacitor o port nativo.
+- Documento actualizado con resultados. Decisión sobre Capacitor o port nativo: no portar por
+  ahora; si más adelante hace falta presencia nativa, evaluar Capacitor.
