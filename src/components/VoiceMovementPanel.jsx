@@ -27,6 +27,7 @@ import {
 } from '../lib/audioFeedback'
 import { parseVoiceCommand, parseVoiceCommands } from '../lib/ledger/voiceParser'
 import { buildKeyterms } from '../lib/ledger/voiceKeyterms'
+import { getDebtStatesMap, getGoalStatesMap } from '../lib/ledger/selectors'
 import { MOVEMENT_TYPE_LABELS, CURRENCY_LABELS } from '../lib/ledger/constants'
 import { formatInputNumber } from '../lib/formatters'
 
@@ -277,14 +278,33 @@ export default function VoiceMovementPanel({
   const savingsModes =
     draft?.type === 'savings_deposit' || draft?.type === 'savings_withdrawal'
 
+  // Mismo filtro que el parser: las deudas saldadas y las metas completadas
+  // no se ofrecen para nuevos abonos o aportes.
+  const debtStates = useMemo(
+    () => getDebtStatesMap(data.debts || [], data.movements || []),
+    [data.debts, data.movements]
+  )
+  const goalStates = useMemo(
+    () =>
+      getGoalStatesMap(
+        data.savings_goals || [],
+        data.movements || [],
+        data.movement_legs || []
+      ),
+    [data.savings_goals, data.movements, data.movement_legs]
+  )
+
   const debtOptions = (data.debts || []).filter(
     (d) =>
       !d.archived_at &&
+      (debtStates.get(d.id)?.remaining || 0) > 0.005 &&
       (draft?.type === 'debt_payment'
         ? (d.direction || 'payable') === 'payable'
         : d.direction === 'receivable')
   )
-  const goalOptions = (data.savings_goals || []).filter((g) => !g.archived_at)
+  const goalOptions = (data.savings_goals || []).filter(
+    (g) => !g.archived_at && !goalStates.get(g.id)?.completed
+  )
 
   const selectedDebt = debtModes
     ? (data.debts || []).find(

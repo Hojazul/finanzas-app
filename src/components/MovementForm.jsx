@@ -696,6 +696,18 @@ export default function MovementForm({
           if (accBalance + 0.0001 < debit) {
             reportBalanceIssue(`Saldo insuficiente en ${account.name}. Disponible: ${fmt(accBalance, account.currency)}`)
           }
+          // Aportar por encima de la meta no es un error: se avisa para que
+          // no sorprenda el saldo extra al revisar el apartado.
+          const goalTarget = Number(goal.target_amount) || 0
+          if (
+            goal.kind === 'goal' &&
+            goalTarget > 0 &&
+            currentGoal + amountNum > goalTarget + 0.005
+          ) {
+            const excess = round4(currentGoal + amountNum - goalTarget)
+            const notice = `Este aporte supera la meta por ${fmt(excess, goal.currency)}; el apartado quedará por encima del objetivo.`
+            result.warning = result.warning ? `${result.warning} ${notice}` : notice
+          }
           result.lines = [
             `Sale de ${account.name}: ${fmt(debit, account.currency)}`,
             `Entra a ${goal.name}: ${fmt(amountNum, goal.currency)}`,

@@ -1077,6 +1077,170 @@ test('voz múltiple: las fechas sueltas no crean movimientos vacíos', async () 
   assert.match(diciembre.segments[0].draft.date, /-12-12$/)
 })
 
+test('voz: protocolo tolerante (nota, orden de cuentas, conectores, dólares)', () => {
+  const s = fresh()
+  const state = eng.loadLocalData()
+  assert.ok(s)
+  const binance = s.accounts.find((a) => a.currency === 'USDT')
+  const vesAccounts = s.accounts.filter((a) => a.currency === 'VES')
+
+  // 1. La nota se guarda también dictando un solo movimiento.
+  const unico = parseVoiceCommand('Gasté 5 dólares BCV por un yogur', state)
+  assert.match(unico.draft.note, /yogur/i)
+
+  // 2. La categoría no se cuela en la nota.
+  const cat = state.categories.find((c) => c.type === 'expense' && !c.is_system)
+  if (cat) {
+    const conCat = parseVoiceCommand(`Gasté 5 dólares BCV en ${cat.name} por un yogur`, state)
+    assert.match(conCat.draft.note, /yogur/i)
+    assert.doesNotMatch(conCat.draft.note, new RegExp(cat.name, 'i'))
+  }
+
+  // 3. Origen y destino siguen el orden en que se dictan, no el del catálogo.
+  if (vesAccounts.length > 0 && binance) {
+    const ves = vesAccounts[0]
+    const mover = parseVoiceCommand(`Transferí 10 USDT de ${binance.name} a ${ves.name}`, state)
+    assert.equal(mover.draft.type, 'transfer')
+    assert.equal(mover.draft.account_id, binance.id)
+    assert.equal(mover.draft.target_account_id, ves.id)
+
+    const volver = parseVoiceCommand(`Transferí 10 bolívares de ${ves.name} a ${binance.name}`, state)
+    assert.equal(volver.draft.account_id, ves.id)
+    assert.equal(volver.draft.target_account_id, binance.id)
+  }
+
+  // 4. "Primero/segundo" separan operaciones sin crear tarjetas vacías.
+  const orden = parseVoiceCommands(
+    'Primero gasté 5 USDT en yogur, segundo recibí 100 USDT de salario',
+    state
+  )
+  assert.equal(orden.segments.length, 2)
+  assert.deepEqual(
+    orden.segments.map((seg) => seg.draft.type),
+    ['expense', 'income']
+  )
+
+  // 5. "Dólares" no se marca ambiguo cuando solo hay una cuenta de bolívares.
+  if (vesAccounts.length > 0) {
+    for (const a of vesAccounts.slice(1)) {
+      eng.updateAccount({ account_id: a.id, archived: true })
+    }
+    const unica = eng.loadLocalData()
+    const dolares = parseVoiceCommand('Pagué 20 dólares a la deuda de Cashea', {
+      ...unica,
+      debts: [
+        {
+          id: 'deuda-x',
+          creditor: 'Cashea',
+          description: 'Celular',
+          direction: 'payable',
+          total_amount: 100,
+          currency: 'USD_BCV',
+          archived_at: null,
+        },
+      ],
+    })
+    assert.equal(dolares.draft.type, 'debt_payment')
+    assert.equal(dolares.draft.debt_id, 'deuda-x')
+    assert.equal(dolares.draft.currency, 'USD_BCV')
+    assert.deepEqual(dolares.missing, [])
+  }
+})
+
+test('voz: no ofrece deudas saldadas ni metas completadas', () => {
+  const s = fresh()
+  const usdt = s.accounts.find((a) => a.currency === 'USDT')
+  const debt = eng.createDebt({
+    direction: 'payable',
+    creditor: 'Cashea',
+    description: 'Celular',
+    total_amount: 50,
+    currency: 'USDT',
+    date: '2026-12-01',
+    fee_amount: 0,
+  }).debt
+  const goal = eng.createSavingsGoal({
+    name: 'Laptop',
+    kind: 'goal',
+    target_amount: 100,
+    currency: 'USDT',
+  }).goal
+  // Se salda la deuda y se completa la meta.
+  eng.createMovement({
+    type: 'income',
+    amount: 500,
+    currency: 'USDT',
+    account_id: usdt.id,
+    date: '2026-12-01',
+    fee_amount: 0,
+    rate_used: 1,
+  })
+  eng.createMovement({
+    type: 'debt_payment',
+    amount: 50,
+    currency: 'USDT',
+    account_id: usdt.id,
+    debt_id: debt.id,
+    date: '2026-12-02',
+    fee_amount: 0,
+    rate_used: 1,
+  })
+  eng.createMovement({
+    type: 'savings_deposit',
+    amount: 100,
+    currency: 'USDT',
+    account_id: usdt.id,
+    savings_goal_id: goal.id,
+    date: '2026-12-02',
+    fee_amount: 0,
+    rate_used: 1,
+  })
+
+  const state = eng.loadLocalData()
+  const pago = parseVoiceCommand('Pagué 20 USDT a la deuda de Cashea', state)
+  assert.equal(pago.draft.debt_id, null)
+  assert.ok(pago.missing.includes('deuda'))
+  assert.ok(pago.warnings.some((w) => w.includes('saldada')))
+
+  const aporte = parseVoiceCommand('Aporté 10 USDT a la meta Laptop', state)
+  assert.equal(aporte.draft.savings_goal_id, null)
+  assert.ok(aporte.missing.includes('apartado'))
+  assert.ok(aporte.warnings.some((w) => w.includes('meta')))
+})
+
+test('voz: un abono mayor al restante se rechaza', () => {
+  const s = fresh()
+  const usdt = s.accounts.find((a) => a.currency === 'USDT')
+  const debt = eng.createDebt({
+    direction: 'payable',
+    creditor: 'Cashea',
+    description: 'Celular',
+    total_amount: 50,
+    currency: 'USDT',
+    date: '2026-12-01',
+    fee_amount: 0,
+  }).debt
+  const state = eng.loadLocalData()
+  const r = parseVoiceCommand('Pagué 80 USDT a la deuda de Cashea', state)
+  assert.equal(r.draft.type, 'debt_payment')
+  assert.equal(r.draft.debt_id, debt.id)
+  // El formulario de revisión bloquea el exceso antes de guardar.
+  assert.throws(
+    () =>
+      eng.createMovement({
+        type: 'debt_payment',
+        amount: 80,
+        currency: 'USDT',
+        account_id: usdt.id,
+        debt_id: debt.id,
+        date: '2026-12-02',
+        fee_amount: 0,
+        rate_used: 1,
+      }),
+    /supera/i
+  )
+})
+
 test('voz múltiple: los días de la semana se resuelven a su fecha', () => {
   const s = fresh()
   const state = eng.loadLocalData()

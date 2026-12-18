@@ -1,4 +1,5 @@
 import { parseAmount, todayISO } from '../formatters.js'
+import { getDebtStatesMap, getGoalStatesMap } from './selectors.js'
 
 const NUMBER_WORDS = {
   cero: 0,
@@ -334,7 +335,19 @@ const ACTION_VERBS = new Set([
 ])
 
 // Conectores que siempre abren un segmento nuevo.
-const STRONG_CONNECTORS = new Set(['tambien', 'ademas', 'aparte', 'luego', 'despues'])
+const STRONG_CONNECTORS = new Set([
+  'tambien',
+  'ademas',
+  'aparte',
+  'luego',
+  'despues',
+  'primero',
+  'segundo',
+  'tercero',
+  'cuarto',
+  'quinto',
+  'finalmente',
+])
 
 // Conectores que solo abren segmento delante de "a" (otra a Celina…).
 const ORDINAL_CONNECTORS = new Set(['otra', 'otro'])
@@ -649,16 +662,21 @@ function extractSegmentNote(piece, draft, data = {}) {
     }
     const aIdx = tokens.indexOf('a')
     if (aIdx >= 0 && aIdx + 1 < tokens.length) {
-      const candidate = cleanNoteWord(tokens[aIdx + 1])
-      const normalizedCandidate = normalizeText(candidate)
-      if (
-        candidate &&
-        candidate.length >= 3 &&
-        !/^\d/.test(candidate) &&
-        !known.has(normalizedCandidate) &&
-        !['la', 'el', 'los', 'las', 'mi', 'mis', 'una', 'un'].includes(normalizedCandidate)
-      ) {
-        parts.push(candidate)
+      const next = tokens[aIdx + 1]
+      // "de Binance a Banco…", "a Binance Pay": no es una persona.
+      const isAccountWord = known.has(normalizeText(next)) || normalizeText(next) === 'banco'
+      if (!isAccountWord) {
+        const candidate = cleanNoteWord(next)
+        const normalizedCandidate = normalizeText(candidate)
+        if (
+          candidate &&
+          candidate.length >= 3 &&
+          !/^\d/.test(candidate) &&
+          !known.has(normalizedCandidate) &&
+          !['la', 'el', 'los', 'las', 'mi', 'mis', 'una', 'un'].includes(normalizedCandidate)
+        ) {
+          parts.push(candidate)
+        }
       }
     }
   }
@@ -680,7 +698,7 @@ function extractSegmentNote(piece, draft, data = {}) {
       if (/^\d+$/.test(clean)) continue
       reason.push(clean)
     }
-    const text = reason
+    let text = reason
       .filter(Boolean)
       // "en un yogur" → "yogur": el artículo inicial no aporta al motivo.
       .filter((t, i) => !(i === 0 && ['un', 'una', 'uno'].includes(t)))
@@ -688,17 +706,25 @@ function extractSegmentNote(piece, draft, data = {}) {
       .filter((t, i, arr) => !(i === arr.length - 1 && NOTE_STOPWORDS.has(t)))
       .join(' ')
       .trim()
-    // Si el motivo coincide con la categoría ya detectada no aporta nada.
+    // Si el motivo coincide o empieza con la categoría ya detectada no
+    // aporta nada: "en comida por un yogur" → "por un yogur" → "yogur".
     const matchedCategory = (data.categories || []).find(
       (c) => c.id === draft.category_id
     )
-    const sameAsCategory =
-      matchedCategory &&
-      normalizeText(matchedCategory.name).split(/\s+/).includes(normalizeText(text))
-    if (text && !sameAsCategory) parts.push(text)
+    if (text && matchedCategory) {
+      const catWords = normalizeText(matchedCategory.name).split(/\s+/).filter(Boolean)
+      let words = text.split(/\s+/).filter(Boolean)
+      while (words.length && (catWords.includes(words[0]) || ['de', 'del', 'en', 'por', 'para'].includes(words[0]))) {
+        words = words.slice(1)
+      }
+      text = words.join(' ').trim()
+    }
+    if (text) parts.push(text)
   }
 
-  const note = parts.filter(Boolean).join(' · ').replace(/\s+/g, ' ').trim()
+  const note = stripNoteConnectors(parts.filter(Boolean).join(' · '))
+    .replace(/\s+/g, ' ')
+    .trim()
   return note.slice(0, 80)
 }
 
@@ -793,8 +819,52 @@ export function parseVoiceCommands(rawText, data = {}) {
   }
 }
 
-function findByName(text, items, fields = ['name']) {
-  if (!items?.length) return null
+/** Artículos iniciales que no aportan al motivo ("un yogur" → "yogur"). */
+const NOTE_ARTICLE_RE = /^(?:un|una|unos|unas|el|la|los|las)\s+/i
+
+/** Quita conectores iniciales del motivo ("por un yogur", "de comida"). */
+function stripNoteConnectors(text) {
+  let out = String(text || '').trim()
+  let changed = true
+  while (changed) {
+    changed = false
+    const withoutConnector = out.replace(/^(?:por|para|de|del|en|con)\s+/i, '')
+    if (withoutConnector !== out) {
+      out = withoutConnector
+      changed = true
+    }
+    const withoutArticle = out.replace(NOTE_ARTICLE_RE, '')
+    if (withoutArticle !== out) {
+      out = withoutArticle
+      changed = true
+    }
+  }
+  return out.trim()
+}
+
+/**
+ * Cuentas nombradas en la frase, en el orden en que se dijeron. Sirve para
+ * que "de Binance a Banco de Venezuela" no dependa del orden del catálogo.
+ */
+function matchRouteAccounts(text, accounts) {
+  const found = []
+  for (const account of accounts || []) {
+    const norm = normalizeText(account.name)
+    if (!norm) continue
+    let index = text.indexOf(norm)
+    if (index < 0) {
+      // Nombre parcial: se acepta una palabra suelta de 4+ letras.
+      const word = norm.split(/\s+/).find((w) => w.length >= 4 && text.split(/\s+/).includes(w))
+      if (word) index = text.indexOf(word)
+    }
+    if (index >= 0) found.push({ account, index })
+  }
+  return [...new Map(found.sort((a, b) => a.index - b.index).map((x) => [x.account.id, x])).values()].map(
+    (x) => x.account
+  )
+}
+
+function findByName(text, items, fields = ['name']) {  if (!items?.length) return null
   const textTokens = text.split(/\s+/).filter(Boolean)
   let best = null
   let bestScore = 0
@@ -932,8 +1002,20 @@ export function parseVoiceCommand(rawText, data = {}) {
   const text = replaceNumberWords(normalized)
   const accounts = (data.accounts || []).filter((a) => !a.archived_at)
   const categories = data.categories || []
-  const debts = (data.debts || []).filter((d) => !d.archived_at)
-  const goals = (data.savings_goals || []).filter((g) => !g.archived_at)
+  // Solo deudas y metas con saldo pendiente: una deuda saldada o una meta
+  // completada no debe capturar un dictado nuevo.
+  const debtStates = getDebtStatesMap(data.debts || [], data.movements || [])
+  const goalStates = getGoalStatesMap(
+    data.savings_goals || [],
+    data.movements || [],
+    data.movement_legs || []
+  )
+  const debts = (data.debts || []).filter(
+    (d) => !d.archived_at && (debtStates.get(d.id)?.remaining || 0) > 0.005
+  )
+  const goals = (data.savings_goals || []).filter(
+    (g) => !g.archived_at && !goalStates.get(g.id)?.completed
+  )
   const methods = data.payment_methods || []
 
   const warnings = []
@@ -1044,6 +1126,27 @@ export function parseVoiceCommand(rawText, data = {}) {
   const matchedAccount = findByName(text, accounts, ['name'])
   const matchedGoal = findByName(text, goals, ['name'])
   const matchedDebt = findByName(text, debts, ['creditor', 'description'])
+
+  // Si lo nombrado existe pero ya no tiene saldo, se avisa en vez de dejarlo
+  // como "no reconocí cuál".
+  const settledDebt = findByName(
+    text,
+    (data.debts || []).filter((d) => !d.archived_at),
+    ['creditor', 'description']
+  )
+  const completedGoal = findByName(
+    text,
+    (data.savings_goals || []).filter((g) => !g.archived_at),
+    ['name']
+  )
+  if (!matchedDebt && settledDebt) {
+    warnings.push('Esa deuda ya está saldada y no admite más abonos.')
+    missing.push('deuda')
+  }
+  if (!matchedGoal && completedGoal) {
+    warnings.push('Ese apartado ya alcanzó su meta; no se toma como aporte.')
+    missing.push('apartado')
+  }
   const matchedMethod = findMethod(text, methods)
 
   if (matchedMethod) draft.method_id = matchedMethod.id
@@ -1182,7 +1285,9 @@ export function parseVoiceCommand(rawText, data = {}) {
     // Hay intención de aportar a una meta, pero no se reconoció cuál.
     draft.type = 'savings_deposit'
     missing.push('apartado')
-    warnings.push('Parece un aporte a un apartado, pero no reconocí cuál. Elígelo abajo.')
+    if (!completedGoal) {
+      warnings.push('Parece un aporte a un apartado, pero no reconocí cuál. Elígelo abajo.')
+    }
   } else if (isExchange) {
     draft.type = 'exchange'
   } else if (isTransfer) {
@@ -1201,20 +1306,14 @@ export function parseVoiceCommand(rawText, data = {}) {
 
   // Cuentas origen/destino
   if (draft.type === 'exchange' || draft.type === 'transfer') {
-    const matchedAccounts = accounts.filter((a) => {
-      const norm = normalizeText(a.name)
-      if (!norm) return false
-      if (text.includes(norm)) return true
-      return norm.split(/\s+/).some((w) => w.length >= 4 && text.split(/\s+/).includes(w))
-    })
+    const matchedAccounts = matchRouteAccounts(text, accounts)
     if (matchedAccounts.length >= 2) {
       draft.account_id = matchedAccounts[0].id
       draft.target_account_id = matchedAccounts[1].id
     } else if (matchedAccounts.length === 1) {
       draft.account_id = matchedAccounts[0].id
     }
-  } else if (!draft.account_id && draft.currency) {
-    // Deducción de cuenta por la moneda dicha:
+  } else if (!draft.account_id && draft.currency) {    // Deducción de cuenta por la moneda dicha:
     // - USDT  -> la cuenta en USDT.
     // - Bs.   -> la cuenta en bolívares.
     // - $ BCV -> es una TASA, no una cuenta: se paga desde bolívares.
@@ -1269,6 +1368,12 @@ export function parseVoiceCommand(rawText, data = {}) {
     if (!draft.savings_goal_id) missing.push('apartado')
   }
   if (!draft.account_id && accounts.length > 0) missing.push('cuenta')
+
+  // El motivo dictado también se guarda en un solo movimiento: antes la nota
+  // solo se calculaba al partir una frase en varias operaciones.
+  if (!draft.note) {
+    draft.note = extractSegmentNote(text, draft, data)
+  }
 
   const uniqueMissing = [...new Set(missing)]
 
