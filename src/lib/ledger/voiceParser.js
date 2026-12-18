@@ -2,9 +2,6 @@ import { parseAmount, todayISO } from '../formatters.js'
 
 const NUMBER_WORDS = {
   cero: 0,
-  un: 1,
-  uno: 1,
-  una: 1,
   dos: 2,
   tres: 3,
   cuatro: 4,
@@ -98,6 +95,19 @@ function evaluateNumberWords(words) {
   return used ? total + current : null
 }
 
+// Artículos que también significan "1". Solo cuentan como número cuando
+// acompañan a una moneda ("un dólar"); en "un gasto de 1000" son texto.
+const NUMBER_ARTICLES = new Set(['un', 'uno', 'una'])
+const CURRENCY_WORDS = new Set([
+  'dolar', 'dolares', 'usd', 'usdt', 'tether',
+  'bolivar', 'bolivares', 'bolo', 'bolos', 'bs', 'ves',
+  'bcv', 'euro', 'euros',
+])
+
+function isCurrencyWord(token) {
+  return CURRENCY_WORDS.has(String(token || '').replace(/[.,;:!?]+$/g, ''))
+}
+
 function isNumberishToken(token) {
   return /^\d+(?:[.,]\d+)?$/.test(token) || token in NUMBER_WORDS
 }
@@ -108,6 +118,21 @@ function replaceNumberWords(text) {
   let i = 0
   while (i < tokens.length) {
     const token = tokens[i]
+
+    // "un dólar", "una bolívar": el artículo sí es un monto.
+    // "un gasto de 1000": es texto y no debe crear un candidato falso.
+    if (NUMBER_ARTICLES.has(token)) {
+      const next = tokens[i + 1] || ''
+      if (isCurrencyWord(next)) {
+        out.push('1')
+        i += 1
+        continue
+      }
+      out.push(token)
+      i += 1
+      continue
+    }
+
     if (!(token in NUMBER_WORDS)) {
       out.push(token)
       i += 1
@@ -173,13 +198,14 @@ function extractNumbers(text) {
 }
 
 function wordAround(text, index, token) {
+  const strip = (w) => String(w || '').replace(/^[.,;:!?¿¡"']+|[.,;:!?¿¡"']+$/g, '')
   const before = text.slice(Math.max(0, index - 30), index).split(/\s+/)
   const after = text.slice(index + token.length, index + token.length + 30).split(/\s+/)
   return {
-    prevWord: before[before.length - 1] || '',
-    nextWord: after.filter(Boolean)[0] || '',
-    nextWord2: after.filter(Boolean)[1] || '',
-    prevWord2: before[before.length - 2] || '',
+    prevWord: strip(before[before.length - 1]),
+    nextWord: strip(after.filter(Boolean)[0]),
+    nextWord2: strip(after.filter(Boolean)[1]),
+    prevWord2: strip(before[before.length - 2]),
   }
 }
 
@@ -196,12 +222,12 @@ function currencyNearNumber(text, num) {
     }
     return null
   }
-  return (
-    check(around.nextWord, around.nextWord2) ||
-    check(around.prevWord, around.prevWord2) ||
-    check(around.nextWord2, around.nextWord) ||
-    check(around.prevWord2, around.prevWord)
-  )
+  // Distancia 1 = pegada al número; 2 = un token más lejos.
+  if (check(around.nextWord, around.nextWord2)) return { currency: check(around.nextWord, around.nextWord2), distance: 1 }
+  if (check(around.prevWord, around.prevWord2)) return { currency: check(around.prevWord, around.prevWord2), distance: 1 }
+  if (check(around.nextWord2, around.nextWord)) return { currency: check(around.nextWord2, around.nextWord), distance: 2 }
+  if (check(around.prevWord2, around.prevWord)) return { currency: check(around.prevWord2, around.prevWord), distance: 2 }
+  return null
 }
 
 function detectCurrency(text) {
@@ -656,6 +682,8 @@ function extractSegmentNote(piece, draft, data = {}) {
     }
     const text = reason
       .filter(Boolean)
+      // "en un yogur" → "yogur": el artículo inicial no aporta al motivo.
+      .filter((t, i) => !(i === 0 && ['un', 'una', 'uno'].includes(t)))
       // "en transporte el lunes": el artículo que precede a la fecha sobra.
       .filter((t, i, arr) => !(i === arr.length - 1 && NOTE_STOPWORDS.has(t)))
       .join(' ')
@@ -969,12 +997,14 @@ export function parseVoiceCommand(rawText, data = {}) {
   const amountCandidates = numbers.filter((n) => !inExcluded(n) && Number.isFinite(n.value))
   let selected = null
   let nearCurrency = null
+  // Gana el número con la moneda más pegada; si empatan, el primero.
+  let bestDistance = Infinity
   for (const cand of amountCandidates) {
     const near = currencyNearNumber(text, cand)
-    if (near) {
+    if (near && near.distance < bestDistance) {
       selected = cand
-      nearCurrency = near
-      break
+      nearCurrency = near.currency
+      bestDistance = near.distance
     }
   }
   if (!selected && amountCandidates.length) {

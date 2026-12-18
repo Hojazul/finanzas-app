@@ -1105,3 +1105,33 @@ test('voz múltiple: los días de la semana se resuelven a su fecha', () => {
   assert.equal(dos.segments[1].draft.date, isoForWeekday(2))
   assert.doesNotMatch(dos.segments[0].transcript, /martes/)
 })
+
+test('voz: el monto no se confunde con el artículo "un"', () => {
+  // Regresión: "hice un gasto de 1000 bolívares" elegía el artículo (1).
+  const casos = [
+    'Hice un gasto de 1000 bolívares.',
+    'Hice un gasto de mil bolívares.',
+    'gasté 1000 bolívares',
+    'gasté mil bolívares',
+    'registra una compra de 2500 bolívares',
+  ]
+  for (const t of casos) {
+    const r = parseVoiceCommand(t, {})
+    assert.equal(r.draft.amount, t.includes('2500') ? 2500 : 1000, t)
+    assert.equal(r.draft.amount_currency, 'VES', t)
+  }
+
+  // El artículo sí es monto cuando acompaña a una moneda.
+  assert.equal(parseVoiceCommand('un dólar bcv', {}).draft.amount, 1)
+  assert.equal(parseVoiceCommand('una bolívar', {}).draft.amount, 1)
+})
+
+test('voz: la puntuación final no impide detectar la moneda', () => {
+  const conPunto = parseVoiceCommand('gasté 1000 bolívares.', {})
+  const sinPunto = parseVoiceCommand('gasté 1000 bolívares', {})
+  assert.deepEqual(
+    [conPunto.draft.amount, conPunto.draft.amount_currency],
+    [sinPunto.draft.amount, sinPunto.draft.amount_currency]
+  )
+  assert.equal(conPunto.draft.amount_currency, 'VES')
+})
