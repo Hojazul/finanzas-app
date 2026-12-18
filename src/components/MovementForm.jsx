@@ -371,17 +371,30 @@ export default function MovementForm({
     setFeeAmount(amountToInput(round4(calculated)))
   }, [feeTouched, methodId, feeBase, accountCurrency, paymentMethods, mode])
 
+  const isSavingsMode =
+    mode === 'savings_deposit' || mode === 'savings_withdrawal'
+  const isDebtMode = mode === 'debt_payment' || mode === 'debt_collection'
+
+  // `balances` se usa en el selector de cuentas de todos los modos, pero los
+  // estados de metas y deudas solo se calculan para el modo que los necesita:
+  // abrir el formulario no debe recorrer movimientos tres veces.
   const balances = useMemo(
     () => getAccountBalanceMap(data.accounts || [], data.movements || [], data.movement_legs || []),
     [data.accounts, data.movements, data.movement_legs]
   )
   const goalStates = useMemo(
-    () => getGoalStatesMap(data.savings_goals || [], data.movements || [], data.movement_legs || []),
-    [data.savings_goals, data.movements, data.movement_legs]
+    () =>
+      isSavingsMode
+        ? getGoalStatesMap(data.savings_goals || [], data.movements || [], data.movement_legs || [])
+        : new Map(),
+    [isSavingsMode, data.savings_goals, data.movements, data.movement_legs]
   )
   const debtStates = useMemo(
-    () => getDebtStatesMap(data.debts || [], data.movements || []),
-    [data.debts, data.movements]
+    () =>
+      isDebtMode
+        ? getDebtStatesMap(data.debts || [], data.movements || [])
+        : new Map(),
+    [isDebtMode, data.debts, data.movements]
   )
 
   const remainingDebt = debt
@@ -714,8 +727,6 @@ export default function MovementForm({
 
   const draft = buildDraft()
 
-  const isSavingsMode =
-    mode === 'savings_deposit' || mode === 'savings_withdrawal'
   const amountCurrency = isSavingsMode
     ? goal?.currency || 'USDT'
     : accountCurrency

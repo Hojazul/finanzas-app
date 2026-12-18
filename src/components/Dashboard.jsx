@@ -582,7 +582,7 @@ export default function Dashboard({
           labelledBy="manage-accounts-title"
           className="max-h-[92dvh] overflow-hidden sm:max-h-[85vh]"
         >
-          <div className="min-h-0 overflow-y-auto px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-1 sm:p-6">
+          <div className="hide-scrollbar min-h-0 overflow-y-auto overscroll-contain px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-1 sm:p-6">
             <div className="mb-4 flex items-center justify-between gap-2">
               <h3 id="manage-accounts-title" className="text-base font-bold text-ink">
                 Administrar cuentas

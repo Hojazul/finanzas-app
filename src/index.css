@@ -256,8 +256,8 @@ html.dark {
 .modal-panel {
   transform: translateY(0);
   opacity: 1;
-  transition: transform 300ms var(--motion-ease-drawer),
-    opacity 220ms var(--motion-ease-out);
+  transition: transform 260ms var(--motion-ease-drawer),
+    opacity 200ms var(--motion-ease-out);
 }
 
 @starting-style {
@@ -270,14 +270,14 @@ html.dark {
 .modal-panel[data-closing='true'] {
   transform: translateY(100%);
   opacity: 0;
-  transition: transform 300ms var(--motion-ease-out),
-    opacity 220ms var(--motion-ease-out);
+  transition: transform 220ms var(--motion-ease-out),
+    opacity 180ms var(--motion-ease-out);
 }
 
 @media (min-width: 640px) {
   .modal-panel {
-    transition: transform 220ms var(--motion-ease-out),
-      opacity 180ms var(--motion-ease-out);
+    transition: transform 200ms var(--motion-ease-out),
+      opacity 160ms var(--motion-ease-out);
   }
 
   @starting-style {
@@ -290,8 +290,8 @@ html.dark {
   .modal-panel[data-closing='true'] {
     transform: scale(0.97);
     opacity: 0;
-    transition: transform 220ms var(--motion-ease-out),
-      opacity 180ms var(--motion-ease-out);
+    transition: transform 200ms var(--motion-ease-out),
+      opacity 160ms var(--motion-ease-out);
   }
 }
 
@@ -328,12 +328,14 @@ html.dark {
   }
 }
 
-/* Scroll funcional sin barra visible */
-* {
+/* Scroll funcional sin barra visible.
+   Se aplica solo a los contenedores que realmente scrollean, no a `*`, para
+   no forzar al navegador a tratar cada nodo como capa propia. */
+.hide-scrollbar {
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
 
-*::-webkit-scrollbar {
+.hide-scrollbar::-webkit-scrollbar {
   display: none;
 }

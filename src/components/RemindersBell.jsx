@@ -136,7 +136,7 @@ export default function RemindersBell({ reminders = [], onNavigate }) {
               No hay recordatorios por ahora
             </p>
           ) : (
-            <div className="max-h-80 overflow-y-auto">
+            <div className="hide-scrollbar max-h-80 overflow-y-auto">
               {overdue.length > 0 && (
                 <div>
                   <p className="bg-negative-soft/60 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-negative">

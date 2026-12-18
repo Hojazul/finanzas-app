@@ -977,7 +977,7 @@ export default function Debts({
                     <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">
                       Movimientos
                     </p>
-                    <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1 sm:max-h-none">
+                    <div className="hide-scrollbar max-h-64 space-y-1.5 overflow-y-auto pr-1 sm:max-h-none">
                     {state.history.length === 0 ? (
                       <p className="text-xs text-ink-subtle">
                         Aún no hay movimientos vinculados a esta deuda.
@@ -1072,7 +1072,7 @@ export default function Debts({
           labelledBy="debt-modal-title"
           className="max-h-[92dvh] overflow-hidden sm:max-h-[90vh]"
         >
-          <div className="min-h-0 overflow-y-auto px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-1 sm:p-6">
+          <div className="hide-scrollbar min-h-0 overflow-y-auto overscroll-contain px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-1 sm:p-6">
             <div className="mb-4 flex items-center justify-between">
               <h3 id="debt-modal-title" className="text-base font-bold text-ink">
                 {isReceivable ? 'Registrar préstamo otorgado' : 'Registrar nueva deuda'}
@@ -1301,7 +1301,7 @@ export default function Debts({
           labelledBy="pay-debt-title"
           className="max-h-[92dvh] overflow-hidden sm:max-h-[90vh]"
         >
-          <div className="min-h-0 overflow-y-auto px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-1 sm:p-6">
+          <div className="hide-scrollbar min-h-0 overflow-y-auto overscroll-contain px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-1 sm:p-6">
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h3 id="pay-debt-title" className="text-base font-bold text-ink">

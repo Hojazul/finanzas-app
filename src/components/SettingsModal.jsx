@@ -213,7 +213,7 @@ export default function SettingsModal({
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
+        <div className="hide-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
           {currentTab === 'general' && (
             <div
               id="settings-panel-general"

@@ -817,7 +817,7 @@ export default function Movements({
           labelledBy="movement-modal-title"
           className="max-h-[92dvh] overflow-hidden sm:max-h-[90vh]"
         >
-          <div className="min-h-0 overflow-y-auto px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-1 sm:p-6">
+          <div className="hide-scrollbar min-h-0 overflow-y-auto overscroll-contain px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-1 sm:p-6">
             <div className="mb-4 flex items-center justify-between">
               <h3 id="movement-modal-title" className="text-base font-bold text-ink">
                 Registrar movimiento

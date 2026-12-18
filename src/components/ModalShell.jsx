@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 
-const EXIT_MS = 300
+// Debe cubrir la transición de salida más larga (transform 220ms) sin dejar
+// el modal montado de más.
+const EXIT_MS = 230
 
 /**
  * Contenedor común de modales.
@@ -56,7 +58,7 @@ export default function ModalShell({
 
   return (
     <div
-      className={`modal-backdrop fixed inset-0 ${zIndexClass} flex items-end justify-center bg-black/45 p-0 backdrop-blur-xs sm:items-center sm:p-4 ${backdropClassName}`}
+      className={`modal-backdrop fixed inset-0 ${zIndexClass} flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4 ${backdropClassName}`}
       data-closing={closing ? 'true' : 'false'}
       role="dialog"
       aria-modal="true"
@@ -66,7 +68,7 @@ export default function ModalShell({
       }}
     >
       <div
-        className={`modal-panel relative flex w-full max-w-md flex-col rounded-t-2xl border border-border bg-surface shadow-xl sm:rounded-2xl ${className}`}
+        className={`modal-panel relative flex w-full max-w-md flex-col rounded-t-2xl border border-border bg-surface shadow-lg sm:rounded-2xl ${className}`}
         data-closing={closing ? 'true' : 'false'}
       >
         <span
