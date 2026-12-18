@@ -1,5 +1,12 @@
 {
   "skills": {
+    "find-animation-opportunities": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "0228c6280d442bb76e7c7cd6bfe294cee853f163376261825cb4c51c70081fe5",
+      "skillPath": "skills/find-animation-opportunities/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
     "find-skills": {
       "commit": "71e158fd4abf3aa2f1c9d51d06e83d74a1cfa862",
       "computedHash": "7bc223e2aafbdbf6e50ea243ba6ef67fe432bb069ab439fea0390795dac0bf7f",
@@ -12,6 +19,20 @@
       "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
       "skillPath": "skills/frontend-design/SKILL.md",
       "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "improve-animations": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "3a6263db7692f53f1718bc95e68cedbcd11dabf0f74aca07da1031d5ea204a93",
+      "skillPath": "skills/improve-animations/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "review-animations": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "8215466a2b0eda64c03974209488d6e084623e7e867d59180f63cc4f0f794338",
+      "skillPath": "skills/review-animations/SKILL.md",
+      "source": "emilkowalski/skills",
       "sourceType": "github"
     },
     "web-design-guidelines": {
