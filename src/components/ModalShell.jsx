@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-const EXIT_MS = 240
+const EXIT_MS = 300
 
 /**
  * Contenedor común de modales.

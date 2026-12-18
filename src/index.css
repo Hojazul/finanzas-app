@@ -270,6 +270,8 @@ html.dark {
 .modal-panel[data-closing='true'] {
   transform: translateY(100%);
   opacity: 0;
+  transition: transform 300ms var(--motion-ease-out),
+    opacity 220ms var(--motion-ease-out);
 }
 
 @media (min-width: 640px) {
@@ -288,6 +290,8 @@ html.dark {
   .modal-panel[data-closing='true'] {
     transform: scale(0.97);
     opacity: 0;
+    transition: transform 220ms var(--motion-ease-out),
+      opacity 180ms var(--motion-ease-out);
   }
 }
 
@@ -297,6 +301,7 @@ html.dark {
   .modal-backdrop,
   .modal-backdrop[data-closing='true'] {
     transform: none;
+    transition-duration: 150ms;
   }
 
   @starting-style {
