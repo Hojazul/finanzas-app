@@ -32,6 +32,7 @@ export function useCloudRecorder() {
   const [supported] = useState(() => cloudSpeechSupported())
   const [status, setStatus] = useState('idle') // idle | recording | uploading | error
   const [seconds, setSeconds] = useState(0)
+  const [level, setLevel] = useState(0)
   const [transcript, setTranscript] = useState('')
   const [error, setError] = useState('')
 
@@ -41,16 +42,71 @@ export function useCloudRecorder() {
   const timerRef = useRef(null)
   const sessionRef = useRef(0)
   const keytermsRef = useRef([])
+  const audioCtxRef = useRef(null)
+  const analyserRef = useRef(null)
+  const rafRef = useRef(null)
+
+  const stopLevel = useCallback(() => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+    analyserRef.current = null
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close?.().catch?.(() => {})
+      audioCtxRef.current = null
+    }
+    setLevel(0)
+  }, [])
+
+  /** Nivel de audio 0..1 suavizado, para el visualizador del panel. */
+  const startLevel = useCallback((stream) => {
+    stopLevel()
+    const Ctor = window.AudioContext || window.webkitAudioContext
+    if (!Ctor) return
+    try {
+      const audio = new Ctor()
+      const source = audio.createMediaStreamSource(stream)
+      const analyser = audio.createAnalyser()
+      analyser.fftSize = 512
+      analyser.smoothingTimeConstant = 0.8
+      source.connect(analyser)
+      audioCtxRef.current = audio
+      analyserRef.current = analyser
+      const buffer = new Uint8Array(analyser.fftSize)
+      let smooth = 0
+      const tick = () => {
+        const node = analyserRef.current
+        if (!node) return
+        node.getByteTimeDomainData(buffer)
+        let sum = 0
+        for (let i = 0; i < buffer.length; i += 1) {
+          const v = (buffer[i] - 128) / 128
+          sum += v * v
+        }
+        // RMS → escala perceptual razonable para la UI.
+        const rms = Math.sqrt(sum / buffer.length)
+        const target = Math.min(1, rms * 3.2)
+        smooth += (target - smooth) * 0.25
+        setLevel(smooth)
+        rafRef.current = requestAnimationFrame(tick)
+      }
+      rafRef.current = requestAnimationFrame(tick)
+    } catch {
+      stopLevel()
+    }
+  }, [stopLevel])
 
   const cleanup = useCallback(() => {
     if (timerRef.current) {
       clearInterval(timerRef.current)
       timerRef.current = null
     }
+    stopLevel()
     streamRef.current?.getTracks?.().forEach((t) => t.stop())
     streamRef.current = null
     recorderRef.current = null
-  }, [])
+  }, [stopLevel])
 
   useEffect(() => {
     return () => {
@@ -127,13 +183,14 @@ export function useCloudRecorder() {
 
   const stop = useCallback(() => {
     const rec = recorderRef.current
+    stopLevel()
     if (!rec || rec.state === 'inactive') return
     try {
       rec.stop()
     } catch {
       // ignore
     }
-  }, [])
+  }, [stopLevel])
 
   const start = useCallback(async (options = {}) => {
     if (recorderRef.current) return false
@@ -207,6 +264,7 @@ export function useCloudRecorder() {
     recorderRef.current = rec
     rec.start()
     setStatus('recording')
+    startLevel(stream)
 
     let elapsed = 0
     timerRef.current = setInterval(() => {
@@ -226,6 +284,7 @@ export function useCloudRecorder() {
     busy: status === 'recording' || status === 'uploading',
     seconds,
     maxSeconds: MAX_MS / 1000,
+    level,
     transcript,
     error,
     start,

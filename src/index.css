@@ -145,6 +145,10 @@ html.dark {
   }
 }
 
+.motion-pulse {
+  animation: motion-pulse 2s linear infinite;
+}
+
 /* Reduced motion: apaga desplazamientos y pulsos, conserva opacidad/color */
 @media (prefers-reduced-motion: reduce) {
   *,

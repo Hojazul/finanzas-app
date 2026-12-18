@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Mic,
-  MicOff,
   AlertTriangle,
   AlertCircle,
   RefreshCw,
@@ -10,11 +9,22 @@ import {
   Keyboard,
   Sparkles,
   Check,
+  X,
+  Loader2,
 } from 'lucide-react'
 import MovementForm from './MovementForm'
 import VoiceBatchReview from './VoiceBatchReview'
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition'
 import { useCloudRecorder } from '../hooks/useCloudRecorder'
+import { useElapsedSeconds, formatElapsed } from '../hooks/useElapsedSeconds'
+import { useBrowserAudioLevel } from '../hooks/useBrowserAudioLevel'
+import {
+  primeAudio,
+  playStart,
+  playAccept,
+  playCancel,
+  vibrate,
+} from '../lib/audioFeedback'
 import { parseVoiceCommand, parseVoiceCommands } from '../lib/ledger/voiceParser'
 import { buildKeyterms } from '../lib/ledger/voiceKeyterms'
 import { MOVEMENT_TYPE_LABELS, CURRENCY_LABELS } from '../lib/ledger/constants'
@@ -152,7 +162,6 @@ export default function VoiceMovementPanel({
   const keyterms = buildKeyterms(data)
 
   const cloudActive = useCloud
-  const isRecording = cloudActive ? cloud.recording : speech.listening
   const toggleCloud = () => {
     if (cloud.busy) return
     // Los dos micrófonos son excluyentes.
@@ -170,225 +179,97 @@ export default function VoiceMovementPanel({
     }
   }
 
-  const handleCloudMic = async () => {
-    if (cloud.recording) {
-      cloud.stop()
-      return
-    }
-    if (cloud.busy) return
-    await cloud.start({ keyterms })
-  }
+  // --- Flujo de grabación: tocar para grabar → Aceptar / Cancelar ------------
+  const [starting, setStarting] = useState(false)
+  const startTokenRef = useRef(0)
 
-  // --- Descarte de la grabación en curso ------------------------------------
-  // Al tocar el micrófono se envía, así que hace falta una salida explícita
-  // para cuando el dictado salió mal.
-  const discardRecording = useCallback(() => {
-    if (cloudActive) cloud.reset()
-    else speech.reset()
-    setDiscardConfirm(false)
-  }, [cloudActive, cloud, speech])
-
-  const [discardConfirm, setDiscardConfirm] = useState(false)
-  const [holdActive, setHoldActive] = useState(false)
-  const [holdProgress, setHoldProgress] = useState(0)
-  // El candado permite dictar sin mantener el dedo pulsado.
-  const [locked, setLocked] = useState(false)
-  // Ignora el click que el navegador dispara después de un gesto táctil.
-  const suppressClickRef = useRef(false)
-  // Detección de dispositivo táctil: (pointer: coarse) es fiable en móviles.
-  const [isTouchDevice] = useState(() => {
-    if (typeof window === 'undefined') return false
-    try {
-      return (
-        window.matchMedia?.('(pointer: coarse)')?.matches ||
-        'ontouchstart' in window
-      )
-    } catch {
-      return false
-    }
+  const isRecording = cloudActive ? cloud.recording : speech.listening
+  const transcribing = cloudActive && cloud.uploading
+  const busyStarting = starting || (!cloudActive && speech.starting)
+  // El cronómetro sigue activo mientras se transcribe: así conserva el valor
+  // final en vez de volver a 0:00 entre "grabando" y "transcribiendo".
+  const elapsed = useElapsedSeconds(isRecording || transcribing, {
+    frozen: transcribing,
   })
+  const browserLevel = useBrowserAudioLevel(!cloudActive && isRecording)
+  const level = cloudActive ? cloud.level : browserLevel.level
+  // En modo navegador no siempre se puede leer el nivel real: si no, se
+  // degrada a barras estáticas, nunca a una onda inventada.
+  const hasRealLevel = cloudActive ? true : browserLevel.available
 
-  // Escape también descarta mientras se graba.
-  useEffect(() => {
-    if (!isRecording) {
-      setDiscardConfirm(false)
-      return undefined
-    }
-    const onKey = (e) => {
-      if (e.key === 'Escape') discardRecording()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [isRecording, discardRecording])
-
-  // --- Gesto móvil: mantener pulsado para grabar, deslizar arriba cancela ---
-  const HOLD_THRESHOLD = 80 // px de desplazamiento vertical para cancelar
-  const holdRef = useRef({ active: false, startY: 0, cancelled: false, started: 0 })
-
-  // El contenedor sobrevive al cambio a "grabando"; el botón del micrófono no.
-  // Por eso los listeners viven en el contenedor y el botón solo los dispara.
-  const holdAreaRef = useRef(null)
+  // Perfil fijo por barra para que el visualizador se vea orgánico.
+  const BAR_GAINS = [0.55, 0.85, 1, 0.75, 0.5]
 
   const beginRecording = async () => {
-    if (cloudActive) {
-      // Guarda el texto actual: la transcripción de la nube lo reemplaza y
-      // ese texto debe acumularse, no perderse.
-      cloudBaseRef.current = text
-      await cloud.start({ keyterms })
-    } else {
-      // "Seguir dictando": el audio nuevo se acumula sobre el texto existente.
-      await speech.start({ append: true, baseText: text })
+    if (isRecording || busyStarting || transcribing) return
+    // AudioContext debe crearse dentro del gesto del usuario (iOS/Safari).
+    primeAudio()
+    playStart()
+    vibrate(20)
+    const token = (startTokenRef.current += 1)
+    setStarting(true)
+    try {
+      if (cloudActive) {
+        // Guarda el texto actual: la transcripción lo acumula, no lo pierde.
+        cloudBaseRef.current = text
+        const ok = await cloud.start({ keyterms })
+        // Si el usuario canceló mientras el permiso estaba pendiente, se
+        // descarta la grabación recién abierta.
+        if (startTokenRef.current !== token) {
+          cloud.reset()
+          return
+        }
+        if (!ok) playCancel()
+      } else {
+        const ok = speech.start({ append: true, baseText: text })
+        if (startTokenRef.current !== token) {
+          speech.reset()
+          return
+        }
+        if (!ok) playCancel()
+      }
+    } finally {
+      if (startTokenRef.current === token) setStarting(false)
     }
   }
 
-  const abortRecording = () => {
-    if (cloudActive) cloud.reset()
-    else speech.reset()
-  }
-
-  const finishRecording = () => {
-    // Llamar sin condición: el closure puede tener un `recording` desfasado.
+  const acceptRecording = () => {
+    if (!isRecording) return
+    playAccept()
+    vibrate(10)
     if (cloudActive) cloud.stop()
     else speech.stop()
   }
 
-  /**
-   * El permiso del micrófono tarda: si el dedo se suelta antes de que
-   * `start()` resuelva, la grabación arrancaría después de soltar y seguiría
-   * sola. Se guarda la intención y se aplica en cuanto `start()` termina.
-   */
-  const intentRef = useRef(null)
-  const beginWithIntent = async () => {
-    intentRef.current = 'pending'
-    await beginRecording()
-    const pending = intentRef.current
-    intentRef.current = null
-    if (pending === 'stop') finishRecording()
-    else if (pending === 'abort') abortRecording()
-  }
-  const requestStop = () => {
-    if (intentRef.current === 'pending') intentRef.current = 'stop'
-    else finishRecording()
-  }
-  const requestAbort = () => {
-    if (intentRef.current === 'pending') intentRef.current = 'abort'
-    else abortRecording()
-  }
+  const cancelRecording = useCallback(() => {
+    if (!isRecording && !starting) return
+    // Invalida cualquier arranque en curso (permiso de micrófono pendiente).
+    startTokenRef.current += 1
+    playCancel()
+    cloudBaseRef.current = ''
+    setStarting(false)
+    if (cloudActive) cloud.reset()
+    else speech.reset()
+  }, [cloudActive, cloud, speech, isRecording, starting])
 
-  // Funciones y estado frescos para los listeners nativos (evita closures viejos).
-  const handlersRef = useRef({})
-  handlersRef.current = {
-    begin: beginWithIntent,
-    abort: requestAbort,
-    finish: requestStop,
-    isRecording,
-    locked,
-    busy: cloud.busy || speech.starting,
-  }
-
+  // Escape en escritorio cancela la grabación.
   useEffect(() => {
-    const el = holdAreaRef.current
-    if (!el || !isTouchDevice) return undefined
-
-    const insideMic = (target) =>
-      target instanceof Element && Boolean(target.closest('[data-mic-trigger]'))
-
-    const onStart = (e) => {
-      // Solo si el dedo empezó sobre el botón del micrófono.
-      if (!insideMic(e.target)) return
-      if (handlersRef.current.busy) return
-      // Clave: preventDefault en touchstart evita selección, menú y scroll.
-      e.preventDefault()
-      suppressClickRef.current = true
-      // Si el click sintético nunca llega (el botón se desmonta al grabar),
-      // el flag quedaría activo y se comería el siguiente toque. Se libera solo.
-      window.setTimeout(() => {
-        suppressClickRef.current = false
-      }, 400)
-      setLocked(false)
-      const touch = e.touches?.[0]
-      holdRef.current = {
-        active: true,
-        startY: touch?.clientY ?? 0,
-        cancelled: false,
-        started: Date.now(),
-      }
-      setHoldActive(true)
-      setHoldProgress(0)
-      if (!handlersRef.current.isRecording) handlersRef.current.begin()
+    if (!isRecording) return undefined
+    const onKey = (e) => {
+      if (e.key === 'Escape') cancelRecording()
     }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isRecording, cancelRecording])
 
-    const onMove = (e) => {
-      if (!holdRef.current.active) return
-      e.preventDefault()
-      const touch = e.touches?.[0]
-      if (!touch) return
-      const dy = holdRef.current.startY - touch.clientY // arriba es positivo
-      const ratio = Math.min(1, Math.max(0, dy / HOLD_THRESHOLD))
-      setHoldProgress(ratio)
-      if (ratio >= 1) holdRef.current.cancelled = true
-    }
+  const announce = busyStarting
+    ? 'Preparando micrófono'
+    : isRecording
+    ? 'Grabando'
+    : transcribing
+    ? 'Transcribiendo'
+    : ''
 
-    const onEnd = () => {
-      if (!holdRef.current.active) return
-      const state = holdRef.current
-      holdRef.current = { active: false, startY: 0, cancelled: false, started: 0 }
-      setHoldActive(false)
-      setHoldProgress(0)
-
-      // Deslizar arriba cancela la grabación por completo.
-      if (state.cancelled) {
-        setLocked(false)
-        handlersRef.current.abort()
-        return
-      }
-
-      // Toque corto: fue accidental. Se aborta para no crear grabaciones fantasma.
-      if (Date.now() - state.started < 400) {
-        setLocked(false)
-        handlersRef.current.abort()
-        return
-      }
-
-      // Con candado activo, soltar no detiene la grabación.
-      if (handlersRef.current.locked) return
-
-      handlersRef.current.finish()
-    }
-
-    const onCancel = () => {
-      if (!holdRef.current.active) return
-      holdRef.current = { active: false, startY: 0, cancelled: false, started: 0 }
-      setHoldActive(false)
-      setHoldProgress(0)
-      handlersRef.current.abort()
-    }
-
-    const onContext = (e) => {
-      if (insideMic(e.target)) e.preventDefault()
-    }
-
-    el.addEventListener('touchstart', onStart, { passive: false })
-    el.addEventListener('touchmove', onMove, { passive: false })
-    el.addEventListener('touchend', onEnd, { passive: false })
-    el.addEventListener('touchcancel', onCancel, { passive: false })
-    el.addEventListener('contextmenu', onContext)
-
-    return () => {
-      el.removeEventListener('touchstart', onStart)
-      el.removeEventListener('touchmove', onMove)
-      el.removeEventListener('touchend', onEnd)
-      el.removeEventListener('touchcancel', onCancel)
-      el.removeEventListener('contextmenu', onContext)
-    }
-  }, [isTouchDevice])
-
-  const toggleLock = () => {
-    const next = !locked
-    setLocked(next)
-    // Al desbloquear con el dedo levantado, se cierra la grabación.
-    if (!next && !holdRef.current.active) finishRecording()
-  }
 
   const draft = parsed?.draft
   const debtModes =
@@ -427,142 +308,130 @@ export default function VoiceMovementPanel({
     return (
       <div className="space-y-3.5">
         <div className="flex flex-col items-center gap-2.5 rounded-2xl border border-border bg-surface-subtle/50 p-4 text-center">
-          <div
-            ref={holdAreaRef}
-            className="flex w-full flex-col items-center gap-2.5 select-none"
-            style={{ touchAction: 'manipulation' }}
-          >
-          {isRecording ? (
-            <div className="flex flex-col items-center gap-2">
-              <div className="relative">
+          <div className="flex w-full flex-col items-center gap-2.5 select-none">
+          <span className="sr-only" aria-live="polite">{announce}</span>
+          {isRecording || busyStarting || transcribing ? (
+            <div className="flex flex-col items-center gap-3">
+              <div className="relative flex h-20 w-20 items-center justify-center">
+                {/* Anillos de pulso: solo mientras se graba de verdad */}
+                {isRecording && (
+                  <>
+                    <span className="motion-pulse pointer-events-none absolute inset-0 rounded-full bg-accent/25" aria-hidden="true" />
+                    <span
+                      className="motion-pulse pointer-events-none absolute inset-0 rounded-full bg-accent/20"
+                      style={{ animationDelay: '1s' }}
+                      aria-hidden="true"
+                    />
+                  </>
+                )}
+                {/* Botón que hace morph al hablar: nunca scale(0) */}
                 <div
-                  className="flex h-14 w-14 items-center justify-center rounded-full bg-negative text-white shadow-lg"
+                  className={`motion-fade relative flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-accent text-accent-ink shadow-lg transition-[transform,opacity] duration-[220ms] ease-[var(--motion-ease-out)] ${
+                    isRecording ? 'scale-100' : 'scale-95 opacity-70'
+                  }`}
                   aria-hidden="true"
                 >
-                  <MicOff className="h-5 w-5" />
+                  {transcribing || busyStarting ? (
+                    <Loader2 className="h-6 w-6 animate-spin" />
+                  ) : (
+                    <div className="flex h-8 items-end gap-[3px]">
+                      {BAR_GAINS.map((gain, i) => (
+                        <span
+                          key={i}
+                          className="w-[3px] origin-bottom rounded-full bg-accent-ink transition-transform duration-100 ease-linear"
+                          style={{
+                            height: '100%',
+                            transform: `scaleY(${Math.max(
+                              0.15,
+                              hasRealLevel ? level * gain + 0.1 : 0.3
+                            )})`,
+                          }}
+                        />
+                      ))}
+                    </div>
+                  )}
                 </div>
-                {holdActive && holdProgress > 0 && (
-                  <div
-                    className="pointer-events-none absolute inset-0 rounded-full border-4 border-warning transition-opacity"
-                    style={{ opacity: holdProgress }}
-                    aria-hidden="true"
-                  />
-                )}
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                {isTouchDevice && (
-                  <button
-                    type="button"
-                    onClick={toggleLock}
-                    aria-pressed={locked}
-                    className={`rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
-                      locked
-                        ? 'border-warning bg-warning-soft text-warning'
-                        : 'border-border bg-surface text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    {locked ? 'Desbloquear' : 'Fijar'}
-                  </button>
-                )}
+
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                <span
+                  className={`inline-block h-1.5 w-1.5 rounded-full ${
+                    transcribing || busyStarting ? 'bg-ink-subtle' : 'bg-negative animate-pulse'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{transcribing ? 'Transcribiendo' : busyStarting ? 'Preparando micrófono' : 'Grabando'}</span>
+                <span className="tabular-nums font-medium text-ink-muted">
+                  {formatElapsed(elapsed)}
+                  {cloudActive ? ` / ${formatElapsed(cloud.maxSeconds)}` : ''}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-center gap-3">
                 <button
                   type="button"
-                  onClick={finishRecording}
-                  className="rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover"
+                  onClick={cancelRecording}
+                  disabled={transcribing}
+                  aria-label="Cancelar grabación"
+                  className="press flex h-11 w-11 items-center justify-center rounded-full border border-negative/40 bg-surface text-negative hover:bg-negative-soft disabled:opacity-40"
                 >
-                  <Check className="mr-1 inline h-3.5 w-3.5" />
-                  Usar audio
+                  <X className="h-5 w-5" />
                 </button>
-                {discardConfirm ? (
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={discardRecording}
-                      className="rounded-xl bg-negative px-3 py-2 text-xs font-semibold text-white"
-                    >
-                      Sí, descartar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDiscardConfirm(false)}
-                      className="rounded-xl border border-border bg-surface px-2.5 py-2 text-xs font-medium text-ink"
-                    >
-                      No
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setDiscardConfirm(true)}
-                    className="rounded-xl border border-negative/40 bg-surface px-3.5 py-2 text-xs font-semibold text-negative transition hover:bg-negative-soft"
-                  >
-                    <Trash2 className="mr-1 inline h-3.5 w-3.5" />
-                    Descartar
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={acceptRecording}
+                  disabled={transcribing || busyStarting}
+                  aria-label="Aceptar grabación"
+                  className="press flex h-11 w-11 items-center justify-center rounded-full bg-accent text-accent-ink shadow-md hover:bg-accent-hover disabled:opacity-50"
+                >
+                  {transcribing ? (
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                  ) : (
+                    <Check className="h-5 w-5" />
+                  )}
+                </button>
               </div>
             </div>
           ) : (
             <button
-              data-mic-trigger
               type="button"
-              disabled={
-                cloudActive ? !cloudReady || cloud.uploading : !canStart || speech.starting
-              }
-              onClick={() => {
-                // El gesto táctil ya gestionó la grabación; ignora el click
-                // sintético que el navegador dispara al soltar.
-                if (suppressClickRef.current) {
-                  suppressClickRef.current = false
-                  return
-                }
-                if (cloudActive) handleCloudMic()
-                else speech.start({ append: true, baseText: text })
-              }}
-              style={{ touchAction: 'none', WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
-              className="flex h-14 w-14 select-none items-center justify-center rounded-full bg-accent text-accent-ink transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
+              disabled={cloudActive ? !cloudReady : !canStart}
+              onClick={beginRecording}
               aria-label={
-                cloud.uploading
-                  ? 'Transcribiendo'
-                  : cloudActive
-                  ? 'Mantén pulsado para grabar con voz precisa'
-                  : 'Mantén pulsado para grabar'
+                cloudActive
+                  ? 'Toca para dictar con voz precisa'
+                  : 'Toca para dictar con el micrófono del navegador'
               }
+              style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
+              className="press flex h-[72px] w-[72px] select-none items-center justify-center rounded-full bg-accent text-accent-ink shadow-lg hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <Mic className="h-5 w-5" />
+              <Mic className="h-7 w-7" />
             </button>
           )}
           <p className="text-xs font-medium text-ink">
             {isRecording
-              ? holdActive
-                ? holdProgress >= 1
-                  ? 'Suelta para cancelar'
-                  : 'Suelta para enviar · desliza arriba para cancelar'
-                : cloudActive
-                ? `Grabando… ${cloud.seconds}s de ${cloud.maxSeconds}s`
-                : 'Escuchando… habla ahora'
+              ? 'Habla ahora; pulsa ✓ para continuar'
+              : transcribing
+              ? 'Transcribiendo tu grabación…'
+              : busyStarting
+              ? 'Preparando micrófono…'
               : cloudActive
-              ? cloud.uploading
-                ? 'Transcribiendo…'
-                : !cloudReady
+              ? !cloudReady
                 ? 'Este navegador no puede grabar. Usa el micrófono del navegador.'
                 : hasText
-                ? 'Mantén pulsado para seguir dictando'
-                : 'Mantén pulsado y dicta; suelta para enviar'
-              : speech.starting
-              ? 'Iniciando micrófono…'
+                ? 'Toca para seguir dictando'
+                : 'Toca para dictar'
               : !speech.secureContext
               ? 'La voz requiere HTTPS o localhost; escribe el comando abajo.'
               : speech.supported
               ? hasText
-                ? 'Mantén pulsado para seguir dictando'
-                : 'Mantén pulsado y dicta el movimiento'
+                ? 'Toca para seguir dictando'
+                : 'Toca para dictar el movimiento'
               : 'Tu navegador no soporta voz; escribe el comando abajo.'}
           </p>
-          {!isRecording && !cloud.uploading && (
+          {!isRecording && !transcribing && !busyStarting && (
             <p className="text-[11px] text-ink-subtle">
-              {isTouchDevice
-                ? 'Mantén pulsado para grabar y suelta para enviar. Desliza hacia arriba para cancelar.'
-                : 'Haz clic para iniciar y otra vez para detener. Esc descarta la grabación.'}
+              Toca para grabar. Luego decide con Aceptar o Cancelar. Esc cancela.
             </p>
           )}
           <p className="text-[11px] text-ink-subtle">
@@ -618,7 +487,7 @@ export default function VoiceMovementPanel({
           <p className="mt-1 text-[11px] text-ink-subtle">
             {cloudActive ? (
               cloud.recording
-                ? `Grabando… ${cloud.seconds}s de ${cloud.maxSeconds}s`
+                ? `Grabando… ${formatElapsed(elapsed)}`
                 : cloud.uploading
                 ? 'Enviando audio para transcribir…'
                 : hasText
@@ -656,7 +525,7 @@ export default function VoiceMovementPanel({
               disabled={
                 cloudActive ? !cloud.supported || cloud.busy : !canStart || speech.starting
               }
-              onClick={cloudActive ? () => handleCloudMic() : handleRetry}
+              onClick={cloudActive ? beginRecording : handleRetry}
               className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-ink transition hover:bg-surface-subtle disabled:opacity-40"
             >
               <RefreshCw className="h-3.5 w-3.5" />
