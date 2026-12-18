@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { now, recordSample } from '../lib/perf'
 
 const MAX_MS = 60_000 // límite de grabación: 60 segundos
 
@@ -45,6 +46,8 @@ export function useCloudRecorder() {
   const audioCtxRef = useRef(null)
   const analyserRef = useRef(null)
   const rafRef = useRef(null)
+  const recordStartedAtRef = useRef(0)
+  const uploadStartedAtRef = useRef(0)
 
   const stopLevel = useCallback(() => {
     if (rafRef.current) {
@@ -132,6 +135,7 @@ export function useCloudRecorder() {
 
   const upload = useCallback(async (blob, keyterms = []) => {
     setStatus('uploading')
+    uploadStartedAtRef.current = now()
     try {
       const headers = { 'Content-Type': blob.type || 'audio/webm' }
       // Vocabulario del usuario para que Deepgram priorice esos términos.
@@ -171,6 +175,10 @@ export function useCloudRecorder() {
       setTranscript(text)
       setError('')
       setStatus('idle')
+      if (uploadStartedAtRef.current) {
+        recordSample('voice.transcribe', now() - uploadStartedAtRef.current)
+        uploadStartedAtRef.current = 0
+      }
       return true
     } catch {
       setStatus('error')
@@ -185,6 +193,7 @@ export function useCloudRecorder() {
     const rec = recorderRef.current
     stopLevel()
     if (!rec || rec.state === 'inactive') return
+    recordSample('voice.record', now() - (recordStartedAtRef.current || now()))
     try {
       rec.stop()
     } catch {
@@ -237,6 +246,7 @@ export function useCloudRecorder() {
     }
 
     const session = (sessionRef.current += 1)
+    recordStartedAtRef.current = now()
 
     rec.ondataavailable = (e) => {
       if (e.data && e.data.size > 0) chunksRef.current.push(e.data)

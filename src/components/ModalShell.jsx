@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { now, recordSample } from '../lib/perf'
 
 // Debe cubrir la transición de salida más larga (transform 240ms).
 const EXIT_MS = 260
@@ -32,6 +33,21 @@ export default function ModalShell({
   const [phase, setPhase] = useState('enter')
   const rafRef = useRef(0)
   const rafInnerRef = useRef(0)
+  const openStartedAtRef = useRef(0)
+
+  // Fase 0: mide desde que el padre pide abrir hasta que este modal está
+  // montado y visible.
+  useEffect(() => {
+    if (!open) return
+    openStartedAtRef.current = now()
+  }, [open])
+
+  useEffect(() => {
+    if (phase !== 'idle') return
+    const start = openStartedAtRef.current
+    if (!start) return
+    recordSample('modal.mount', now() - start)
+  }, [phase])
 
   useEffect(() => {
     if (open) {

@@ -82,6 +82,21 @@ La hipótesis inicial era que un port a Flutter u otro framework resolvería la 
 
 **Salida:** números antes/después y lista de cuellos de botella confirmados.
 
+#### Instrumentación añadida (Fase 0, implementada)
+
+- `src/lib/perf.js`: registro de muestras (memoria + `localStorage`, máx. 200 por métrica), ``timer()``, resumen p50/p95/máx y `PerformanceObserver` de `longtask`.
+- `src/components/PerfDiagnostics.jsx`: panel en **Ajustes → Rendimiento** con tabla de métricas, tamaño real del JS en red, TTFB e historial exportable en JSON. Botón para borrar muestras.
+- Métricas registradas:
+  - `app.ready` (arranque del bundle → primer pintado), `data.load` y `data.refetch` (7 tablas).
+  - `save.write` (escritura) y `save.total` (escritura + refetch: lo que hoy bloquea el modal).
+  - `modal.mount` (clic → modal visible), `section.switch` (clic → sección pintada).
+  - `voice.record` y `voice.transcribe`; `longtask > 50 ms` durante toda la sesión.
+- En **Ajustes → General** se muestran siempre la última carga de datos y el tiempo de apertura del modal de ajustes.
+
+**Línea base de build (Chrome, sin comprimir):** `dist/assets/index-*.js` = 750 KB minificado (197 KB gzip); CSS 50 KB. Objetivo de la Fase 2: < 300 KB de bundle inicial.
+
+**Cómo medir:** en el móvil, abrir la app, usar 2–3 minutos (cambiar de sección, abrir/cerrar formularios, guardar y dictar) y revisar **Ajustes → Rendimiento**. Las muestras sobreviven a recargas del mismo dispositivo.
+
 ### Fase 1 — Percepción de velocidad al guardar (1–2 días)
 
 - Resolver la promesa de `actions.*` al terminar la escritura, no al terminar el refetch.

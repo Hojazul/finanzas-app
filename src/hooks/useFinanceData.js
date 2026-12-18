@@ -3,6 +3,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase'
 import * as api from '../lib/dataService'
 import { loadLocalData } from '../lib/ledger/localEngine'
 import { MOVEMENT_TYPE_LABELS } from '../lib/ledger/constants'
+import { now, recordSample } from '../lib/perf'
 
 const MOVEMENT_SUCCESS = {
   income: 'Ingreso guardado',
@@ -26,6 +27,7 @@ export function useFinanceData() {
   const [dataReady, setDataReady] = useState(!isSupabaseConfigured)
   const [toasts, setToasts] = useState([])
   const [lastSavedAt, setLastSavedAt] = useState(null)
+  const [lastLoadMs, setLastLoadMs] = useState(null)
   const userRef = useRef(null)
   const sessionResolvedRef = useRef(!isSupabaseConfigured)
 
@@ -58,10 +60,14 @@ export function useFinanceData() {
 
   const reloadData = useCallback(async (targetUser) => {
     setLoadingData(true)
+    const started = now()
     try {
       const loaded = await api.fetchAllData(targetUser)
       setData(loaded)
       setDataReady(true)
+      setLastLoadMs(now() - started)
+      recordSample('data.refetch', now() - started)
+      recordSample('data.load', now() - started)
     } catch (err) {
       console.error(err)
       addToast(err.message || 'No se pudieron cargar los datos', 'error')
@@ -106,10 +112,15 @@ export function useFinanceData() {
 
   const run = useCallback(async (fn, successMessage) => {
     try {
+      const writeStarted = now()
       const result = await fn()
+      recordSample('save.write', now() - writeStarted)
       if (successMessage) addToast(successMessage)
+      // Fase 0: "save.total" mide lo que realmente bloquea el modal hoy
+      // (escritura + refetch global). La Fase 1 lo baja al ancho de la escritura.
       await reloadData(userRef.current)
       setLastSavedAt(new Date().toISOString())
+      recordSample('save.total', now() - writeStarted)
       return { ok: true, data: result }
     } catch (err) {
       const message = err?.message || 'Ocurrió un error inesperado'
@@ -124,6 +135,7 @@ export function useFinanceData() {
     const list = Array.isArray(payloads) ? payloads : []
     const saved = []
     const failed = []
+    const batchStarted = now()
     for (let i = 0; i < list.length; i += 1) {
       const payload = list[i]
       try {
@@ -133,10 +145,12 @@ export function useFinanceData() {
         failed.push({ index: i, error: err?.message || 'No se pudo guardar' })
       }
     }
+    recordSample('save.write', now() - batchStarted)
     if (saved.length > 0) {
       await reloadData(userRef.current)
       setLastSavedAt(new Date().toISOString())
     }
+    recordSample('save.total', now() - batchStarted)
     if (failed.length === 0 && saved.length > 0) {
       addToast(
         saved.length === 1 ? 'Movimiento guardado' : `${saved.length} movimientos guardados`
@@ -214,6 +228,7 @@ export function useFinanceData() {
     firstLoad: isSupabaseConfigured && !dataReady,
     toasts,
     lastSavedAt,
+    lastLoadMs,
     addToast,
     dismissToast,
     reloadData,

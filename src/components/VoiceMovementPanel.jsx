@@ -30,6 +30,7 @@ import { buildKeyterms } from '../lib/ledger/voiceKeyterms'
 import { getDebtStatesMap, getGoalStatesMap } from '../lib/ledger/selectors'
 import { MOVEMENT_TYPE_LABELS, CURRENCY_LABELS } from '../lib/ledger/constants'
 import { formatInputNumber } from '../lib/formatters'
+import { now, recordSample } from '../lib/perf'
 
 export default function VoiceMovementPanel({
   data,

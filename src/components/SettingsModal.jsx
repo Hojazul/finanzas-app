@@ -15,9 +15,11 @@ import {
   Download,
   Upload,
   CheckCircle2,
+  BarChart3,
 } from 'lucide-react'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { useLockBodyScroll } from '../lib/useLockBodyScroll'
+import { now, recordSample } from '../lib/perf'
 import ModalShell from './ModalShell'
 import { formatNumber, parseAmount } from '../lib/formatters'
 import {
@@ -29,6 +31,7 @@ import {
 import AmountInput from './AmountInput'
 import PaymentMethodsSettings from './PaymentMethodsSettings'
 import CategoriesSettings from './CategoriesSettings'
+import PerfDiagnostics from './PerfDiagnostics'
 
 function formatLastSaved(iso) {
   const then = new Date(iso).getTime()
@@ -60,6 +63,7 @@ export default function SettingsModal({
   data,
   actions,
   lastSavedAt,
+  lastLoadMs = null,
 }) {
   const formatRateInput = (val) => {
     const n = Number(val)
@@ -71,7 +75,19 @@ export default function SettingsModal({
   const [importError, setImportError] = useState('')
   const [importedCount, setImportedCount] = useState(null)
   const fileInputRef = useRef(null)
+  const [renderMs, setRenderMs] = useState(null)
   useLockBodyScroll(true)
+
+  // Fase 0: tiempo de montaje de este modal (componente grande con pestañas).
+  useEffect(() => {
+    const started = now()
+    const raf = window.requestAnimationFrame(() => {
+      const elapsed = now() - started
+      recordSample('modal.mount', elapsed)
+      setRenderMs(elapsed)
+    })
+    return () => window.cancelAnimationFrame(raf)
+  }, [])
 
   useEffect(() => {
     setDraftRate(formatRateInput(manualRate ?? rates.paralelo ?? 50))
@@ -126,6 +142,7 @@ export default function SettingsModal({
           { id: 'categories', label: 'Categorías', icon: Tag },
         ]
       : []),
+    { id: 'performance', label: 'Rendimiento', icon: BarChart3 },
   ]
   const currentTab = tabs.some((t) => t.id === activeTab) ? activeTab : 'general'
 
@@ -377,6 +394,26 @@ export default function SettingsModal({
                     Guardado {formatLastSaved(lastSavedAt)}
                   </p>
                 )}
+
+                {loadingData ? (
+                  <p className="text-[11px] text-ink-subtle">Recargando datos…</p>
+                ) : (
+                  <p className="flex items-center gap-1.5 text-[11px] text-ink-subtle">
+                    <BarChart3 className="h-3 w-3 shrink-0 text-ink-subtle" />
+                    Última carga de datos:{' '}
+                    <span className="font-mono tabular-nums text-ink">
+                      {lastLoadMs == null ? '—' : `${Math.round(lastLoadMs)} ms`}
+                    </span>
+                    {renderMs != null && (
+                      <>
+                        {' · '}Apertura de ajustes:{' '}
+                        <span className="font-mono tabular-nums text-ink">
+                          {Math.round(renderMs)} ms
+                        </span>
+                      </>
+                    )}
+                  </p>
+                )}
               </section>
 
               <hr className="border-border" />
@@ -464,6 +501,8 @@ export default function SettingsModal({
               <CategoriesSettings data={data} actions={actions} />
             </div>
           )}
+
+          {currentTab === 'performance' && <PerfDiagnostics />}
 
           {/* Versión (siempre al final) */}
           <div className="mt-6 border-t border-border pt-3 text-center">

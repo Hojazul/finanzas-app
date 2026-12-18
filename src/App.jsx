@@ -1,9 +1,10 @@
-import { useEffect, useState, useCallback, useMemo } from 'react'
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { LayoutDashboard, ArrowLeftRight, CreditCard, PiggyBank } from 'lucide-react'
 import { supabase } from './lib/supabase'
 import { fetchAutoRates } from './lib/exchangeRate'
 import { formatNumber, todayISO } from './lib/formatters'
 import { readHideAmounts, writeHideAmounts } from './lib/privacy'
+import { now, recordSample } from './lib/perf'
 import { getDebtStatesMap, getUpcomingDebts } from './lib/ledger/selectors'
 import { PrivacyProvider } from './context/PrivacyContext'
 import { PreferencesProvider } from './context/PreferencesContext'
@@ -40,6 +41,28 @@ export default function App() {
   const [tab, setTab] = useState(readTabFromHash)
   const [showAuth, setShowAuth] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
+  const tabStartRef = useRef(0)
+
+  // Fase 0: mide el cambio de sección (clic → primer frame con la nueva
+  // sección pintada).
+  const switchTab = useCallback(
+    (next) => {
+      if (next === tab) return
+      tabStartRef.current = now()
+      setTab(next)
+    },
+    [tab]
+  )
+
+  useEffect(() => {
+    if (!tabStartRef.current) return undefined
+    const started = tabStartRef.current
+    tabStartRef.current = 0
+    const raf = window.requestAnimationFrame(() => {
+      recordSample('section.switch', now() - started)
+    })
+    return () => window.cancelAnimationFrame(raf)
+  }, [tab])
 
   const {
     user,
@@ -49,6 +72,7 @@ export default function App() {
     firstLoad,
     toasts,
     lastSavedAt,
+    lastLoadMs,
     addToast,
     dismissToast,
     actions,
@@ -167,7 +191,7 @@ export default function App() {
         hideLoadingBadge={firstLoad}
         onOpenSettings={() => setShowSettings(true)}
         reminders={upcomingDebts}
-        onNavigate={setTab}
+        onNavigate={switchTab}
         hideAmounts={hideAmounts}
         onToggleHideAmounts={() => setHideAmounts((prev) => !prev)}
       />
@@ -184,7 +208,7 @@ export default function App() {
             return (
               <button
                 key={t.id}
-                onClick={() => setTab(t.id)}
+                onClick={() => switchTab(t.id)}
                 className={`relative flex items-center gap-2 border-b-2 pb-3 pt-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                   active
                     ? 'border-accent text-ink'
@@ -208,7 +232,7 @@ export default function App() {
               loadingData={loadingData}
               dataReady={dataReady}
               actions={actions}
-              onNavigate={setTab}
+              onNavigate={switchTab}
             />
           )}
           {tab === 'movements' && (
@@ -252,7 +276,7 @@ export default function App() {
           return (
             <button
               key={t.id}
-              onClick={() => setTab(t.id)}
+              onClick={() => switchTab(t.id)}
               className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium transition ${
                 active ? 'text-accent' : 'text-ink-subtle'
               }`}
@@ -290,6 +314,7 @@ export default function App() {
           data={data}
           actions={actions}
           lastSavedAt={lastSavedAt}
+          lastLoadMs={lastLoadMs}
         />
       )}
 
