@@ -143,7 +143,7 @@ export default function RateBar({
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               aria-label={`Moneda de visualización: ${activeOption.label}`}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium text-ink transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+              className={`press inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium text-ink transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 menuOpen
                   ? 'border-accent/50 bg-surface-subtle'
                   : 'border-border bg-surface hover:border-border-strong hover:bg-surface-subtle/60'

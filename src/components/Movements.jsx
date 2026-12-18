@@ -330,7 +330,7 @@ export default function Movements({
             onClick={() => openMovementModal('expense')}
             aria-label="Registrar movimiento"
             title="Registrar movimiento"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-2 text-xs font-semibold text-accent-ink shadow-xs transition hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+            className="press inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-2 text-xs font-semibold text-accent-ink shadow-xs transition hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             Registrar
@@ -463,7 +463,7 @@ export default function Movements({
             <button
               type="button"
               onClick={() => openMovementModal('expense')}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
+              className="press mt-4 inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
             >
               <Plus className="h-3.5 w-3.5" />
               Registrar movimiento
@@ -807,7 +807,7 @@ export default function Movements({
               <button
                 type="button"
                 onClick={() => setInputMode('manual')}
-                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${
+                className={`press flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${
                   inputMode === 'manual'
                     ? 'bg-surface text-ink shadow-xs'
                     : 'text-ink-muted hover:text-ink'
@@ -819,7 +819,7 @@ export default function Movements({
               <button
                 type="button"
                 onClick={() => setInputMode('voice')}
-                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${
+                className={`press flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${
                   inputMode === 'voice'
                     ? 'bg-surface text-ink shadow-xs'
                     : 'text-ink-muted hover:text-ink'
@@ -976,7 +976,7 @@ export default function Movements({
                 type="button"
                 disabled={voidBusy}
                 onClick={handleVoid}
-                className="inline-flex w-1/2 items-center justify-center gap-2 rounded-xl bg-negative py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+                className="press inline-flex w-1/2 items-center justify-center gap-2 rounded-xl bg-negative py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
               >
                 {voidBusy && <Loader2 className="h-4 w-4 animate-spin" />}
                 {voidBusy ? 'Anulando...' : 'Anular'}

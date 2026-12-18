@@ -369,7 +369,7 @@ export default function Debts({
           <button
             type="button"
             onClick={openCreateForm}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="press inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <Plus className="h-3.5 w-3.5" />
             {isReceivable ? 'Registrar préstamo' : 'Registrar deuda'}
@@ -404,7 +404,7 @@ export default function Debts({
           <button
             type="button"
             onClick={openCreateForm}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
+            className="press mt-4 inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
           >
             <Plus className="h-3.5 w-3.5" />
             {isReceivable ? 'Registrar préstamo' : 'Registrar deuda'}
@@ -592,7 +592,7 @@ export default function Debts({
                     <div className="pt-2">
                       <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle">
                         <div
-                          className={`h-full rounded-full transition-all ${
+                          className={`progress-fill h-full rounded-full ${
                             isSettled ? 'bg-positive' : 'bg-accent'
                           }`}
                           style={{ width: `${pct}%` }}
@@ -1243,7 +1243,7 @@ export default function Debts({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex w-2/3 items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover disabled:opacity-60"
+                  className="press inline-flex w-2/3 items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover disabled:opacity-60"
                 >
                   {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                   {submitting ? 'Guardando...' : isReceivable ? 'Guardar préstamo' : 'Guardar deuda'}

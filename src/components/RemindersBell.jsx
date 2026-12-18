@@ -101,7 +101,7 @@ export default function RemindersBell({ reminders = [], onNavigate }) {
             : 'Recordatorios'
         }
         title="Recordatorios"
-        className={`relative flex h-8 w-8 items-center justify-center rounded-lg border bg-surface transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+        className={`press relative flex h-8 w-8 items-center justify-center rounded-lg border bg-surface transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
           open
             ? 'border-accent/50 text-ink'
             : 'border-border text-ink-muted hover:border-border-strong hover:text-ink'

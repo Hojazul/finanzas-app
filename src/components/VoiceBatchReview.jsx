@@ -524,7 +524,7 @@ export default function VoiceBatchReview({
             type="button"
             disabled={saving || hasCriticalMissing || unconfirmedCount > 0 || pendingCount === 0}
             onClick={() => setConfirmSaveAll(true)}
-            className="flex-1 rounded-xl bg-accent py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
+            className="press flex-1 rounded-xl bg-accent py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
           >
             {saving
               ? 'Guardando…'

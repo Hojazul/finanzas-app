@@ -203,7 +203,7 @@ export default function SettingsModal({
                   {tab.label}
                   {active && (
                     <span
-                      className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-accent"
+                      className="tab-underline absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-accent"
                       aria-hidden="true"
                     />
                   )}
@@ -267,7 +267,7 @@ export default function SettingsModal({
                     />
                     <button
                       type="submit"
-                      className="shrink-0 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
+                      className="press shrink-0 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
                     >
                       Aplicar
                     </button>
@@ -358,7 +358,7 @@ export default function SettingsModal({
                         onClose()
                         onOpenAuth()
                       }}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
+                      className="press flex w-full items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
                     >
                       <LogIn className="h-3.5 w-3.5" />
                       Iniciar sesión para sincronizar

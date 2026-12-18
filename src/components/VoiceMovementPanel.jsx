@@ -563,7 +563,7 @@ export default function VoiceMovementPanel({
         <button
           type="button"
           onClick={() => handleParse(text)}
-          className="w-full rounded-xl bg-accent py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover"
+          className="press w-full rounded-xl bg-accent py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover"
         >
           Interpretar comando
         </button>

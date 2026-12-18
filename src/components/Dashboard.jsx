@@ -363,7 +363,7 @@ export default function Dashboard({
             <button
               type="button"
               onClick={() => onNavigate('movements')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover"
+              className="press inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover"
             >
               <ArrowLeftRight className="h-3.5 w-3.5" />
               Registrar movimiento
@@ -537,7 +537,7 @@ export default function Dashboard({
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle">
                     <div
-                      className="h-full rounded-full bg-accent transition-all"
+                      className="progress-fill h-full rounded-full bg-accent"
                       style={{
                         width: `${Math.max(4, pct)}%`,
                         backgroundColor: cat.id === 'fees' ? undefined : cat.color,

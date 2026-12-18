@@ -1313,7 +1313,7 @@ export default function MovementForm({
         <button
           type="submit"
           disabled={busy}
-          className={`inline-flex items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 ${
+          className={`press inline-flex items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 ${
             onCancel ? 'w-2/3' : 'w-full'
           }`}
         >

@@ -206,7 +206,7 @@ export default function Savings({
           <button
             type="button"
             onClick={openNewForm}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-accent-ink shadow-xs transition hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+            className="press inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-accent-ink shadow-xs transition hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             Nuevo apartado
@@ -236,7 +236,7 @@ export default function Savings({
           <button
             type="button"
             onClick={openNewForm}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
+            className="press mt-4 inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
           >
             <Plus className="h-3.5 w-3.5" />
             Crear apartado
@@ -379,7 +379,7 @@ export default function Savings({
                         </div>
                         <div className="h-2 w-full overflow-hidden rounded-full bg-surface-subtle">
                           <div
-                            className={`h-full rounded-full transition-all ${
+                            className={`progress-fill h-full rounded-full ${
                               goalCompleted ? 'bg-positive' : 'bg-accent'
                             }`}
                             style={{ width: `${pct}%` }}
@@ -846,7 +846,7 @@ export default function Savings({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex w-2/3 items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover disabled:opacity-60"
+                  className="press inline-flex w-2/3 items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover disabled:opacity-60"
                 >
                   {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                   {submitting ? 'Creando...' : 'Crear apartado'}
@@ -991,7 +991,7 @@ export default function Savings({
                     setClosing(false)
                   }
                 }}
-                className="inline-flex w-1/2 items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover disabled:opacity-50"
+                className="press inline-flex w-1/2 items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover disabled:opacity-50"
               >
                 {closing && <Loader2 className="h-4 w-4 animate-spin" />}
                 {closing ? 'Procesando...' : closeCurrent > 0.005 ? 'Cerrar y devolver' : 'Confirmar'}
@@ -1059,7 +1059,7 @@ export default function Savings({
                     setVoiding(false)
                   }
                 }}
-                className="inline-flex w-1/2 items-center justify-center gap-2 rounded-xl bg-negative py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+                className="press inline-flex w-1/2 items-center justify-center gap-2 rounded-xl bg-negative py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
               >
                 {voiding && <Loader2 className="h-4 w-4 animate-spin" />}
                 {voiding ? 'Anulando...' : 'Anular'}

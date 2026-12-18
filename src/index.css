@@ -149,6 +149,34 @@ html.dark {
   animation: motion-pulse 2s linear infinite;
 }
 
+/* Subrayado del tab de ajustes: aparece creciendo desde la izquierda */
+.tab-underline {
+  transform-origin: left center;
+  animation: tab-underline-in 150ms var(--motion-ease-out);
+}
+
+@keyframes tab-underline-in {
+  from {
+    opacity: 0;
+    transform: scaleX(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-underline {
+    animation: none;
+  }
+}
+
+/* Barras de progreso: solo se anima el ancho (excepción documentada) */
+.progress-fill {
+  transition: width 300ms var(--motion-ease-out);
+}
+
 /* --- Toasts: entrada y salida por el mismo borde -------------------------- */
 .toast-item {
   transform: translateY(0);

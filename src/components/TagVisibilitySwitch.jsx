@@ -27,7 +27,7 @@ export default function TagVisibilitySwitch({
           }`}
         >
           <span
-            className={`h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
+            className={`h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-[220ms] ease-[var(--motion-ease-out)] ${
               checked ? 'translate-x-5' : 'translate-x-0'
             }`}
           />
