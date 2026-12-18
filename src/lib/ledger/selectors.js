@@ -228,7 +228,7 @@ export function getDebtsSummary(debts = [], debtStates, rate, bcvRate) {
   return { payableUSDT, receivableUSDT, payableCount, receivableCount }
 }
 
-export function getUpcomingDebts(debts = [], debtStates, today = todayISO(), maxDays = 7) {
+export function getUpcomingDebts(debts = [], debtStates, today = todayISO(), maxDays = 3) {
   return debts
     .filter((d) => !d.archived_at && d.due_date)
     .map((d) => {

@@ -164,7 +164,7 @@ export default function RemindersBell({ reminders = [], onNavigate }) {
               {upcoming.length > 0 && (
                 <div>
                   <p className="bg-surface-subtle px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
-                    Próximos 7 días
+                    Próximos 3 días
                   </p>
                   <div className="divide-y divide-border">
                     {upcoming.map((r) => (

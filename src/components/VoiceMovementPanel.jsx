@@ -434,15 +434,19 @@ export default function VoiceMovementPanel({
               Toca para grabar. Luego decide con Aceptar o Cancelar. Esc cancela.
             </p>
           )}
-          <button
-            type="button"
-            onClick={toggleCloud}
-            disabled={cloud.busy || speech.listening}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 text-[10px] font-medium text-ink-muted transition hover:bg-surface-subtle hover:text-ink disabled:opacity-40"
-          >
-            <Sparkles className="h-3 w-3" />
-            {cloudActive ? 'Usar voz del navegador' : 'Usar voz precisa'}
-          </button>
+          {/* El modo alternativo solo se ofrece si el principal no está
+              disponible o no hay conexión. */}
+          {(!cloudActive || !cloudReady || offline) && (
+            <button
+              type="button"
+              onClick={toggleCloud}
+              disabled={cloud.busy || speech.listening}
+              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 text-[10px] font-medium text-ink-muted transition hover:bg-surface-subtle hover:text-ink disabled:opacity-40"
+            >
+              <Sparkles className="h-3 w-3" />
+              {cloudActive ? 'Usar voz del navegador' : 'Usar voz precisa'}
+            </button>
+          )}
           </div>
         </div>
 
@@ -492,10 +496,6 @@ export default function VoiceMovementPanel({
                   '—'}
               </>
             )}
-          </p>
-          <p className="mt-1 text-[11px] text-ink-subtle">
-            Puedes dictar varias operaciones a la vez: “gasté 5$ a Vivian por un yogur,
-            compré 30$ BCV en comida y cambié 30 USDT a 1089,32”.
           </p>
         </div>
 

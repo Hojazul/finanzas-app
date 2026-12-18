@@ -3,7 +3,7 @@
 Fecha: 2026-12-17  
 Proyecto: Finanzas App (USDT, Bs. y $ BCV)  
 Commit base: `e9c59c5`  
-Estado: **planificado, sin implementar**  
+Estado: **completado** (fases 1–8, veredicto `Approve` de `review-animations`). Commits `fdb3a99`…`6e9c99c` y `74bff04`. Pendiente solo el feel-check en teléfono físico.  
 Skills usadas como pilares: `.agents/skills/find-animation-opportunities`, `.agents/skills/improve-animations`, `.agents/skills/review-animations` (filosofía de animación de Emil Kowalski)
 
 ---

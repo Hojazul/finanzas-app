@@ -657,7 +657,7 @@ test('categorías: crear, editar y evitar duplicados', () => {
   assert.ok(!eng.loadLocalData().categories.some((c) => c.id === created.id))
 })
 
-test('recordatorios: vencidas, hoy y próximos 7 días', () => {
+test('recordatorios: vencidas, hoy y próximos 3 días por defecto', () => {
   const today = '2026-12-17'
   const debts = [
     { id: 'vencida', total_amount: 100, due_date: '2026-12-15' },
@@ -685,11 +685,21 @@ test('recordatorios: vencidas, hoy y próximos 7 días', () => {
     },
   ]
   const states = selectors.getDebtStatesMap(debts, movements)
-  const upcoming = selectors.getUpcomingDebts(debts, states, today, 7)
 
+  // Por defecto solo avisa con 3 días o menos de antelación.
+  const defaultUpcoming = selectors.getUpcomingDebts(debts, states, today)
+  assert.deepEqual(defaultUpcoming.map((d) => d.id), ['vencida', 'hoy', 'proxima'])
+  assert.deepEqual(defaultUpcoming.map((d) => d.daysLeft), [-2, 0, 3])
+  assert.equal(defaultUpcoming[0].remaining, 100)
+
+  // La deuda a 10 días queda fuera incluso con un margen de 5.
+  assert.deepEqual(
+    selectors.getUpcomingDebts(debts, states, today, 5).map((d) => d.id),
+    ['vencida', 'hoy', 'proxima']
+  )
+
+  const upcoming = selectors.getUpcomingDebts(debts, states, today, 7)
   assert.deepEqual(upcoming.map((d) => d.id), ['vencida', 'hoy', 'proxima'])
-  assert.deepEqual(upcoming.map((d) => d.daysLeft), [-2, 0, 3])
-  assert.equal(upcoming[0].remaining, 100)
 
   // Con maxDays = 0 solo quedan vencidas y las de hoy
   assert.deepEqual(
