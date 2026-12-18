@@ -1,16 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
-// Debe cubrir la transición de salida más larga (transform 220ms) sin dejar
-// el modal montado de más.
-const EXIT_MS = 230
+// Debe cubrir la transición de salida más larga (transform 240ms).
+const EXIT_MS = 260
 
 /**
  * Contenedor común de modales.
  *
  * En móvil se presenta como bottom sheet (sube desde abajo, con asa), y en
- * `sm:` en adelante como ventana centrada. La entrada y la salida son
- * transiciones CSS (interrumpibles); el panel permanece montado durante la
- * salida y se desmonta al terminar.
+ * `sm:` en adelante como ventana centrada.
+ *
+ * La entrada se dispara con `requestAnimationFrame` en lugar de
+ * `@starting-style`: así la animación también ocurre en navegadores que no
+ * soportan starting-style (Safari < 17.4, WebViews antiguos), donde el modal
+ * aparecía de golpe y se percibía como un salto.
  *
  * El padre solo controla `open`; este componente se encarga de animar el
  * cierre aunque el botón que lo dispare esté dentro del contenido.
@@ -26,19 +28,33 @@ export default function ModalShell({
   children,
 }) {
   const [mounted, setMounted] = useState(open)
-  const [closing, setClosing] = useState(false)
+  // 'enter' = posición inicial sin transición, 'idle' = visible, 'exit' = saliendo
+  const [phase, setPhase] = useState('enter')
+  const rafRef = useRef(0)
+  const rafInnerRef = useRef(0)
 
   useEffect(() => {
     if (open) {
       setMounted(true)
-      setClosing(false)
-      return undefined
+      setPhase('enter')
+      // Doble rAF: el primer frame pinta la posición inicial, el segundo
+      // arranca la transición. Sin esto la animación se pierde en algunos
+      // navegadores y el panel aparece de golpe.
+      rafRef.current = window.requestAnimationFrame(() => {
+        rafInnerRef.current = window.requestAnimationFrame(() => {
+          setPhase('idle')
+        })
+      })
+      return () => {
+        window.cancelAnimationFrame(rafRef.current)
+        window.cancelAnimationFrame(rafInnerRef.current)
+      }
     }
     if (!mounted) return undefined
-    setClosing(true)
+    setPhase('exit')
     const id = window.setTimeout(() => {
       setMounted(false)
-      setClosing(false)
+      setPhase('enter')
     }, EXIT_MS)
     return () => window.clearTimeout(id)
     // `mounted` se lee solo para evitar animar cuando nunca se abrió.
@@ -59,7 +75,7 @@ export default function ModalShell({
   return (
     <div
       className={`modal-backdrop fixed inset-0 ${zIndexClass} flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4 ${backdropClassName}`}
-      data-closing={closing ? 'true' : 'false'}
+      data-phase={phase}
       role="dialog"
       aria-modal="true"
       aria-labelledby={labelledBy}
@@ -69,7 +85,7 @@ export default function ModalShell({
     >
       <div
         className={`modal-panel relative flex w-full max-w-md flex-col rounded-t-2xl border border-border bg-surface shadow-lg sm:rounded-2xl ${className}`}
-        data-closing={closing ? 'true' : 'false'}
+        data-phase={phase}
       >
         <span
           className="mx-auto mt-2 mb-1 h-1 w-9 shrink-0 rounded-full bg-border sm:hidden"
