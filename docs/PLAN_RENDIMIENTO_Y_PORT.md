@@ -164,6 +164,38 @@ móvil real (la latencia de red de las RPC es la única diferencia esperada), y 
 adelante se añade refetch selectivo por tabla para bajar también el coste de la recarga
 silenciosa en segundo plano.
 
+#### Estado de implementación
+
+| Bloque | Estado |
+|---|---|
+| Fase 0 — Medición | ✅ Hecho (instrumentación + línea base real) |
+| Fase 1 — Guardado instantáneo | ✅ Hecho |
+| Fase 1 — Comisión derivada en render | ✅ Hecho |
+| Fase 1 — Refetch selectivo por tabla | ⏳ Pendiente (opcional; la recarga ya no bloquea) |
+| Fase 2 — Índice derivado + lazy + bundle | ⏳ Pendiente |
+| Fase 3 — Paginación/virtualización | ⏳ Pendiente |
+| Fase 4 — Voz | ⏳ Pendiente |
+| Fase 5 — Robustez | ✅ Error boundary global hecho; cola offline y reintentos pendientes |
+| E2E con Playwright | 🟡 Instalado y configurado; pendiente de ejecutar |
+
+#### Pruebas E2E (instaladas, sin ejecutar todavía)
+
+Se dejaron listas con `@playwright/test` para poder verificarlas fuera de este entorno:
+
+- `playwright.config.js`: levanta Vite en el puerto 4174 con `VITE_SUPABASE_URL` y
+  `VITE_SUPABASE_ANON_KEY` vacías (fuerza modo local) y viewport de Pixel 7.
+- `e2e/fixtures.js`: siembra datos ficticios en `localStorage` y **bloquea cualquier petición
+  que no sea a localhost**; si aparece una fuga, la prueba falla.
+- `e2e/smoke.spec.js`: 7 pruebas (guardar gasto, anular, deuda, apartado, categoría, comisión
+  derivada, ausencia de sesión Supabase).
+- Scripts: `npm run test:e2e` y `npm run test:e2e:ui`.
+
+Requisitos antes de ejecutar en otra máquina: `npx playwright install chromium`.
+
+> Nota: estas pruebas corren siempre en modo local. No tocan la cuenta de Supabase ni crean
+> datos en producción. Para probar contra Supabase haría falta un proyecto de staging aparte
+> (o `supabase start` con Docker), nunca el de producción.
+
 ### Fase 2 — Montaje de formularios y secciones (3–5 días)
 
 - Crear un índice derivado del libro (balances, estados de deuda/meta) calculado **una vez** por cambio de `data` y compartido entre secciones.

@@ -1,0 +1,180 @@
+import { test, expect } from './fixtures.js'
+
+/**
+ * Pruebas de humo de la Fase 1: guardar debe cerrar el modal sin esperar la
+ * recarga de las 7 tablas. Todo corre en modo local; ninguna prueba toca
+ * Supabase (ver `fixtures.js`).
+ */
+
+async function lastSample(page, metric) {
+  return page.evaluate((key) => {
+    const raw = window.localStorage.getItem('finanzas_perf_samples_v1')
+    if (!raw) return null
+    const samples = JSON.parse(raw)
+    const list = samples[key] || []
+    return list.length ? list[list.length - 1] : null
+  }, metric)
+}
+
+async function localData(page) {
+  return page.evaluate(() => {
+    const raw = window.localStorage.getItem('finanzas_app_local_data_v2')
+    return raw ? JSON.parse(raw) : null
+  })
+}
+
+test('guardar un gasto cierra el modal al instante', async ({ seededPage: page }) => {
+  await page.goto('/#/movements')
+  await page.getByRole('button', { name: 'Registrar movimiento' }).click()
+
+  // Cuenta USDT para evitar conversiones en la prueba.
+  await page.locator('.modal-panel select').first().selectOption({ label: /Binance \(USDT\)/ })
+  await page.locator('.modal-panel input[inputmode="decimal"]').first().fill('12,5')
+
+  await page.getByRole('button', { name: 'Guardar gasto' }).click()
+  await expect(page.locator('.modal-panel')).toHaveCount(0, { timeout: 2000 })
+
+  const data = await localData(page)
+  expect(data.movements).toHaveLength(1)
+  expect(data.movements[0]).toMatchObject({ type: 'expense', status: 'posted' })
+
+  // La interfaz lo muestra sin esperar la recarga en segundo plano.
+  await expect(page.getByText('Comida y Mercado').first()).toBeVisible()
+
+  // Criterio de la Fase 1: el cierre no puede incluir el refetch (~1 s antes).
+  const total = await lastSample(page, 'save.total')
+  expect(total).not.toBeNull()
+  expect(total).toBeLessThan(500)
+})
+
+test('anular un movimiento lo marca como anulado', async ({ seededPage: page }) => {
+  const seeded = await page.evaluate(() => {
+    const raw = window.localStorage.getItem('finanzas_app_local_data_v2')
+    const data = JSON.parse(raw)
+    const now = new Date().toISOString()
+    data.movements = [
+      {
+        id: 'mv1',
+        user_id: null,
+        type: 'expense',
+        status: 'posted',
+        date: now.slice(0, 10),
+        amount: 12.5,
+        currency: 'VES',
+        fee_amount: 0,
+        fee_currency: 'VES',
+        method_id: null,
+        category_id: 'cat-food',
+        rate_used: 1,
+        bcv_rate_used: 1,
+        amount_usdt: 12.5,
+        fee_usdt: 0,
+        note: 'Almuerzo',
+        created_at: now,
+      },
+    ]
+    data.movement_legs = [
+      {
+        id: 'leg1',
+        user_id: null,
+        movement_id: 'mv1',
+        account_id: 'acc-ves',
+        savings_goal_id: null,
+        delta: -12.5,
+        currency: 'VES',
+        delta_usdt: -12.5,
+        created_at: now,
+      },
+    ]
+    window.localStorage.setItem('finanzas_app_local_data_v2', JSON.stringify(data))
+    return true
+  })
+  expect(seeded).toBe(true)
+
+  await page.goto('/#/movements')
+  await expect(page.getByText('Almuerzo')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Ver detalle' }).first().click()
+  await page.getByRole('button', { name: 'Anular movimiento' }).last().click()
+  await page.locator('#movement-void-reason').fill('duplicado')
+  await page.locator('.modal-panel').getByRole('button', { name: 'Anular' }).click()
+
+  await expect(page.locator('.modal-panel')).toHaveCount(0, { timeout: 2000 })
+  const data = await localData(page)
+  expect(data.movements[0].status).toBe('voided')
+  expect(data.movements[0].void_reason).toBe('duplicado')
+})
+
+test('crear una deuda sin cuenta no genera movimientos', async ({ seededPage: page }) => {
+  await page.goto('/#/debts')
+  await page.getByRole('button', { name: 'Registrar' }).click()
+
+  await page.locator('.modal-panel input[type="text"]').first().fill('Carlos')
+  await page.locator('.modal-panel input[inputmode="decimal"]').first().fill('100')
+  await page.getByRole('button', { name: 'Guardar deuda' }).click()
+
+  await expect(page.locator('.modal-panel')).toHaveCount(0, { timeout: 2000 })
+  const data = await localData(page)
+  expect(data.debts).toHaveLength(1)
+  expect(data.debts[0].creditor).toBe('Carlos')
+  expect(data.movements).toHaveLength(0)
+
+  // Tras la recarga agrupada el estado debe seguir igual.
+  await page.waitForTimeout(1200)
+  const afterReload = await localData(page)
+  expect(afterReload.debts).toHaveLength(1)
+})
+
+test('crear un apartado aparece en Ahorro', async ({ seededPage: page }) => {
+  await page.goto('/#/savings')
+  await page.getByRole('button', { name: 'Nuevo' }).click()
+  await page.locator('.modal-panel input[type="text"]').first().fill('Imprevisto')
+  await page.locator('.modal-panel').getByRole('button', { name: /Crear|Guardar/ }).click()
+
+  await expect(page.locator('.modal-panel')).toHaveCount(0, { timeout: 2000 })
+  await expect(page.getByText('Imprevisto').first()).toBeVisible()
+
+  const data = await localData(page)
+  expect(data.savings_goals.map((g) => g.name)).toContain('Imprevisto')
+})
+
+test('crear una categoría desde Ajustes', async ({ seededPage: page }) => {
+  await page.goto('/#/dashboard')
+  await page.getByRole('button', { name: 'Abrir configuración' }).click()
+  await page.getByRole('tab', { name: 'Categorías' }).click()
+  await page.getByRole('button', { name: 'Nueva' }).click()
+  await page.locator('.modal-panel input[type="text"]').last().fill('Prueba E2E')
+  await page.getByRole('button', { name: 'Crear categoría' }).click()
+
+  await expect(page.getByText('Prueba E2E').first()).toBeVisible()
+  const data = await localData(page)
+  expect(data.categories.map((c) => c.name)).toContain('Prueba E2E')
+})
+
+test('la comisión se deriva en render sin re-renderizar por tecla', async ({ seededPage: page }) => {
+  await page.goto('/#/movements')
+  await page.getByRole('button', { name: 'Registrar movimiento' }).click()
+  await page.locator('.modal-panel select').first().selectOption({ label: /Banco \/ Pago Movil/ })
+
+  const feeInput = page
+    .locator('.modal-panel label', { hasText: 'Comisión' })
+    .locator('..')
+    .locator('input')
+    .first()
+  const amountInput = page.locator('.modal-panel input[inputmode="decimal"]').first()
+
+  await amountInput.fill('100')
+  await expect(feeInput).toHaveValue('14') // 0,3 % = 0,30 → mínimo 14
+
+  await amountInput.fill('10000')
+  await expect(feeInput).toHaveValue('30') // 0,3 % = 30
+})
+
+test('modo local: no hay configuración de Supabase', async ({ seededPage: page }) => {
+  await page.goto('/#/dashboard')
+  const hasSession = await page.evaluate(() => {
+    const keys = Object.keys(window.localStorage)
+    return keys.some((key) => key.startsWith('sb-') && key.includes('auth-token'))
+  })
+  expect(hasSession).toBe(false)
+})
