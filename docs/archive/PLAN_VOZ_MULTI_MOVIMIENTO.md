@@ -2,7 +2,7 @@
 
 Fecha: 2026-12-17
 Proyecto: Finanzas App (USDT, Bs. y $ BCV)
-Estado: **planificado, sin implementar**
+Estado: **completado** (fases 1–5). `parseVoiceCommands`, `addMovements` y `VoiceBatchReview` implementados; tests en verde.
 Relación: extiende `docs/archive/PLAN_MEJORAS_REGISTRO_VOZ.md` (fases 1–7 completadas). Sustituye el apartado pendiente "Aporte con varios movimientos en una frase".
 
 ---
