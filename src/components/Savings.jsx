@@ -322,49 +322,51 @@ export default function Savings({
                       swipe.isDragging(goal.id) ? '' : 'transition-transform duration-[250ms] ease-[var(--motion-ease-drawer)]'
                     }`}
                   >
-                {/* Encabezado */}
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-                  <div className="flex min-w-0 flex-1 items-start gap-3">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
-                      <PiggyBank className="h-4 w-4" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <h3 className="min-w-0 break-words text-base font-semibold leading-snug text-ink">
-                          {goal.name}
-                        </h3>
-                        <span className="shrink-0 rounded-md bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted">
-                          {goal.kind === 'goal' ? 'Meta' : 'Fondo'}
-                        </span>
-                        <span className="shrink-0 rounded-md bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted">
-                          {goal.currency === 'VES' ? 'Bs.' : goal.currency === 'USD_BCV' ? '$ BCV' : 'USDT'}
-                        </span>
-                        {isArchived && (
-                          <span className="shrink-0 rounded-md bg-surface-subtle px-2 py-0.5 text-[10px] font-medium text-ink-muted">
-                            Archivado
+                {/* Encabezado: misma estructura que Movimientos y Deudas */}
+                <div className="flex items-start gap-3">
+                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-warning-soft text-warning sm:h-9 sm:w-9">
+                    <PiggyBank className="h-4 w-4" />
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <h3 className="min-w-0 break-words text-sm font-semibold leading-snug text-ink sm:text-base">
+                            {goal.name}
+                          </h3>
+                          <span className="shrink-0 rounded-md bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+                            {goal.kind === 'goal' ? 'Meta' : 'Fondo'}
                           </span>
+                          <span className="shrink-0 rounded-md bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+                            {goal.currency === 'VES' ? 'Bs.' : goal.currency === 'USD_BCV' ? '$ BCV' : 'USDT'}
+                          </span>
+                          {isArchived && (
+                            <span className="shrink-0 rounded-md bg-surface-subtle px-2 py-0.5 text-[10px] font-medium text-ink-muted">
+                              Archivado
+                            </span>
+                          )}
+                        </div>
+                        {goalCompleted && (
+                          <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-positive">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Meta completada
+                          </p>
                         )}
                       </div>
 
-                      {goalCompleted && (
-                        <p className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-positive">
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          Meta completada
+                      <div className="max-w-[50%] shrink-0 text-right">
+                        <p className="text-[11px] text-ink-subtle">Saldo actual</p>
+                        <p className="break-words text-base font-bold tabular-nums text-ink sm:text-lg">
+                          <Money amount={current} currency={goal.currency} />
                         </p>
-                      )}
+                        {goal.kind === 'goal' && target > 0 && (
+                          <p className="text-[11px] tabular-nums text-ink-subtle">
+                            de <Money amount={target} currency={goal.currency} /> · {pct.toFixed(0)}%
+                          </p>
+                        )}
+                      </div>
                     </div>
-                  </div>
-
-                  <div className="min-w-0 shrink-0 sm:text-right">
-                    <p className="text-[11px] font-medium text-ink-subtle">Saldo actual</p>
-                    <p className="break-words text-2xl font-bold leading-tight tracking-tight tabular-nums text-ink">
-                      <Money amount={current} currency={goal.currency} />
-                    </p>
-                    {goal.kind === 'goal' && target > 0 && (
-                      <p className="mt-0.5 break-words text-[11px] tabular-nums text-ink-subtle">
-                        de <Money amount={target} currency={goal.currency} /> · {pct.toFixed(0)}%
-                      </p>
-                    )}
                   </div>
                 </div>
 
@@ -377,7 +379,7 @@ export default function Savings({
                           <span>Progreso</span>
                           <span>{pct.toFixed(0)}%</span>
                         </div>
-                        <div className="h-2 w-full overflow-hidden rounded-full bg-surface-subtle">
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle">
                           <div
                             className={`progress-fill h-full rounded-full ${
                               goalCompleted ? 'bg-positive' : 'bg-accent'
