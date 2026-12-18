@@ -102,8 +102,14 @@ export default function VoiceMovementPanel({
   const cloud = useCloudRecorder()
 
   // El texto que llega de la nube se convierte en el comando editable.
+  // Si ya había texto (seguir dictando), se acumula en vez de reemplazarlo.
+  const cloudBaseRef = useRef('')
   useEffect(() => {
-    if (cloud.transcript) setText(cloud.transcript)
+    if (!cloud.transcript) return
+    const base = cloudBaseRef.current.trim()
+    const incoming = cloud.transcript.trim()
+    cloudBaseRef.current = ''
+    setText(base && incoming ? `${base} ${incoming}` : incoming || base)
   }, [cloud.transcript])
 
   // La transcripción confirmada alimenta el campo editable; ya no se
@@ -185,8 +191,22 @@ export default function VoiceMovementPanel({
   const [discardConfirm, setDiscardConfirm] = useState(false)
   const [holdActive, setHoldActive] = useState(false)
   const [holdProgress, setHoldProgress] = useState(0)
-  // Evita que el click generado tras el gesto táctil vuelva a iniciar la grabación.
-  const pointerHoldRef = useRef(false)
+  // El candado permite dictar sin mantener el dedo pulsado.
+  const [locked, setLocked] = useState(false)
+  // Ignora el click que el navegador dispara después de un gesto táctil.
+  const suppressClickRef = useRef(false)
+  // Detección de dispositivo táctil: (pointer: coarse) es fiable en móviles.
+  const [isTouchDevice] = useState(() => {
+    if (typeof window === 'undefined') return false
+    try {
+      return (
+        window.matchMedia?.('(pointer: coarse)')?.matches ||
+        'ontouchstart' in window
+      )
+    } catch {
+      return false
+    }
+  })
 
   // Escape también descarta mientras se graba.
   useEffect(() => {
@@ -203,20 +223,17 @@ export default function VoiceMovementPanel({
 
   // --- Gesto móvil: mantener pulsado para grabar, deslizar arriba cancela ---
   const HOLD_THRESHOLD = 80 // px de desplazamiento vertical para cancelar
-  const pointerState = useRef({ active: false, startY: 0, cancelled: false, started: 0 })
+  const holdRef = useRef({ active: false, startY: 0, cancelled: false, started: 0 })
 
-  const startHold = async (e) => {
-    if (cloud.busy) return
-    pointerState.current = {
-      active: true,
-      startY: e.clientY,
-      cancelled: false,
-      started: Date.now(),
-      pointerId: e.pointerId,
-    }
-    setHoldActive(true)
-    setHoldProgress(0)
+  // El contenedor sobrevive al cambio a "grabando"; el botón del micrófono no.
+  // Por eso los listeners viven en el contenedor y el botón solo los dispara.
+  const holdAreaRef = useRef(null)
+
+  const beginRecording = async () => {
     if (cloudActive) {
+      // Guarda el texto actual: la transcripción de la nube lo reemplaza y
+      // ese texto debe acumularse, no perderse.
+      cloudBaseRef.current = text
       await cloud.start({ keyterms })
     } else {
       // "Seguir dictando": el audio nuevo se acumula sobre el texto existente.
@@ -224,55 +241,153 @@ export default function VoiceMovementPanel({
     }
   }
 
-  const moveHold = (e) => {
-    if (!pointerState.current.active) return
-    const dy = pointerState.current.startY - e.clientY // arriba es positivo
-    const ratio = Math.min(1, Math.max(0, dy / HOLD_THRESHOLD))
-    setHoldProgress(ratio)
-    if (ratio >= 1) pointerState.current.cancelled = true
-  }
-
-  const endHold = (e) => {
-    if (!pointerState.current.active) return
-    const state = pointerState.current
-    pointerState.current = { ...state, active: false }
-    setHoldActive(false)
-    setHoldProgress(0)
-    pointerHoldRef.current = false
-
-    try {
-      e.currentTarget?.releasePointerCapture?.(state.pointerId)
-    } catch {
-      // ignore
-    }
-
-    // Toque corto: no se graba nada.
-    if (Date.now() - state.started < 400 && !state.cancelled) {
-      if (cloudActive) cloud.reset()
-      else speech.reset()
-      return
-    }
-
-    if (state.cancelled) {
-      if (cloudActive) cloud.reset()
-      else speech.reset()
-      return
-    }
-
-    if (cloudActive) {
-      if (cloud.recording) cloud.stop()
-    } else if (speech.listening) {
-      speech.stop()
-    }
-  }
-
-  const cancelHold = () => {
-    if (!pointerState.current.active) return
-    pointerState.current = { active: false, cancelled: true }
-    setHoldActive(false)
-    setHoldProgress(0)
+  const abortRecording = () => {
     if (cloudActive) cloud.reset()
     else speech.reset()
+  }
+
+  const finishRecording = () => {
+    // Llamar sin condición: el closure puede tener un `recording` desfasado.
+    if (cloudActive) cloud.stop()
+    else speech.stop()
+  }
+
+  /**
+   * El permiso del micrófono tarda: si el dedo se suelta antes de que
+   * `start()` resuelva, la grabación arrancaría después de soltar y seguiría
+   * sola. Se guarda la intención y se aplica en cuanto `start()` termina.
+   */
+  const intentRef = useRef(null)
+  const beginWithIntent = async () => {
+    intentRef.current = 'pending'
+    await beginRecording()
+    const pending = intentRef.current
+    intentRef.current = null
+    if (pending === 'stop') finishRecording()
+    else if (pending === 'abort') abortRecording()
+  }
+  const requestStop = () => {
+    if (intentRef.current === 'pending') intentRef.current = 'stop'
+    else finishRecording()
+  }
+  const requestAbort = () => {
+    if (intentRef.current === 'pending') intentRef.current = 'abort'
+    else abortRecording()
+  }
+
+  // Funciones y estado frescos para los listeners nativos (evita closures viejos).
+  const handlersRef = useRef({})
+  handlersRef.current = {
+    begin: beginWithIntent,
+    abort: requestAbort,
+    finish: requestStop,
+    isRecording,
+    locked,
+    busy: cloud.busy || speech.starting,
+  }
+
+  useEffect(() => {
+    const el = holdAreaRef.current
+    if (!el || !isTouchDevice) return undefined
+
+    const insideMic = (target) =>
+      target instanceof Element && Boolean(target.closest('[data-mic-trigger]'))
+
+    const onStart = (e) => {
+      // Solo si el dedo empezó sobre el botón del micrófono.
+      if (!insideMic(e.target)) return
+      if (handlersRef.current.busy) return
+      // Clave: preventDefault en touchstart evita selección, menú y scroll.
+      e.preventDefault()
+      suppressClickRef.current = true
+      // Si el click sintético nunca llega (el botón se desmonta al grabar),
+      // el flag quedaría activo y se comería el siguiente toque. Se libera solo.
+      window.setTimeout(() => {
+        suppressClickRef.current = false
+      }, 400)
+      setLocked(false)
+      const touch = e.touches?.[0]
+      holdRef.current = {
+        active: true,
+        startY: touch?.clientY ?? 0,
+        cancelled: false,
+        started: Date.now(),
+      }
+      setHoldActive(true)
+      setHoldProgress(0)
+      if (!handlersRef.current.isRecording) handlersRef.current.begin()
+    }
+
+    const onMove = (e) => {
+      if (!holdRef.current.active) return
+      e.preventDefault()
+      const touch = e.touches?.[0]
+      if (!touch) return
+      const dy = holdRef.current.startY - touch.clientY // arriba es positivo
+      const ratio = Math.min(1, Math.max(0, dy / HOLD_THRESHOLD))
+      setHoldProgress(ratio)
+      if (ratio >= 1) holdRef.current.cancelled = true
+    }
+
+    const onEnd = () => {
+      if (!holdRef.current.active) return
+      const state = holdRef.current
+      holdRef.current = { active: false, startY: 0, cancelled: false, started: 0 }
+      setHoldActive(false)
+      setHoldProgress(0)
+
+      // Deslizar arriba cancela la grabación por completo.
+      if (state.cancelled) {
+        setLocked(false)
+        handlersRef.current.abort()
+        return
+      }
+
+      // Toque corto: fue accidental. Se aborta para no crear grabaciones fantasma.
+      if (Date.now() - state.started < 400) {
+        setLocked(false)
+        handlersRef.current.abort()
+        return
+      }
+
+      // Con candado activo, soltar no detiene la grabación.
+      if (handlersRef.current.locked) return
+
+      handlersRef.current.finish()
+    }
+
+    const onCancel = () => {
+      if (!holdRef.current.active) return
+      holdRef.current = { active: false, startY: 0, cancelled: false, started: 0 }
+      setHoldActive(false)
+      setHoldProgress(0)
+      handlersRef.current.abort()
+    }
+
+    const onContext = (e) => {
+      if (insideMic(e.target)) e.preventDefault()
+    }
+
+    el.addEventListener('touchstart', onStart, { passive: false })
+    el.addEventListener('touchmove', onMove, { passive: false })
+    el.addEventListener('touchend', onEnd, { passive: false })
+    el.addEventListener('touchcancel', onCancel, { passive: false })
+    el.addEventListener('contextmenu', onContext)
+
+    return () => {
+      el.removeEventListener('touchstart', onStart)
+      el.removeEventListener('touchmove', onMove)
+      el.removeEventListener('touchend', onEnd)
+      el.removeEventListener('touchcancel', onCancel)
+      el.removeEventListener('contextmenu', onContext)
+    }
+  }, [isTouchDevice])
+
+  const toggleLock = () => {
+    const next = !locked
+    setLocked(next)
+    // Al desbloquear con el dedo levantado, se cierra la grabación.
+    if (!next && !holdRef.current.active) finishRecording()
   }
 
   const draft = parsed?.draft
@@ -312,6 +427,11 @@ export default function VoiceMovementPanel({
     return (
       <div className="space-y-3.5">
         <div className="flex flex-col items-center gap-2.5 rounded-2xl border border-border bg-surface-subtle/50 p-4 text-center">
+          <div
+            ref={holdAreaRef}
+            className="flex w-full flex-col items-center gap-2.5 select-none"
+            style={{ touchAction: 'manipulation' }}
+          >
           {isRecording ? (
             <div className="flex flex-col items-center gap-2">
               <div className="relative">
@@ -329,10 +449,24 @@ export default function VoiceMovementPanel({
                   />
                 )}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {isTouchDevice && (
+                  <button
+                    type="button"
+                    onClick={toggleLock}
+                    aria-pressed={locked}
+                    className={`rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
+                      locked
+                        ? 'border-warning bg-warning-soft text-warning'
+                        : 'border-border bg-surface text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    {locked ? 'Desbloquear' : 'Fijar'}
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={cloudActive ? handleCloudMic : () => speech.stop()}
+                  onClick={finishRecording}
                   className="rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover"
                 >
                   <Check className="mr-1 inline h-3.5 w-3.5" />
@@ -369,33 +503,23 @@ export default function VoiceMovementPanel({
             </div>
           ) : (
             <button
+              data-mic-trigger
               type="button"
               disabled={
                 cloudActive ? !cloudReady || cloud.uploading : !canStart || speech.starting
               }
-              onClick={(e) => {
+              onClick={() => {
                 // El gesto táctil ya gestionó la grabación; ignora el click
                 // sintético que el navegador dispara al soltar.
-                if (pointerHoldRef.current) {
-                  pointerHoldRef.current = false
+                if (suppressClickRef.current) {
+                  suppressClickRef.current = false
                   return
                 }
                 if (cloudActive) handleCloudMic()
                 else speech.start({ append: true, baseText: text })
               }}
-              onPointerDown={(e) => {
-                // Solo en dispositivos táctiles: mantener pulsado para grabar.
-                if (e.pointerType === 'mouse') return
-                e.preventDefault()
-                pointerHoldRef.current = true
-                e.currentTarget.setPointerCapture?.(e.pointerId)
-                startHold(e)
-              }}
-              onPointerMove={moveHold}
-              onPointerUp={endHold}
-              onPointerCancel={cancelHold}
-              onContextMenu={(e) => e.preventDefault()}
-              className="flex h-14 w-14 select-none items-center justify-center rounded-full bg-accent text-accent-ink transition [-webkit-touch-callout:none] [touch-action:none] hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
+              style={{ touchAction: 'none', WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
+              className="flex h-14 w-14 select-none items-center justify-center rounded-full bg-accent text-accent-ink transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
               aria-label={
                 cloud.uploading
                   ? 'Transcribiendo'
@@ -436,8 +560,9 @@ export default function VoiceMovementPanel({
           </p>
           {!isRecording && !cloud.uploading && (
             <p className="text-[11px] text-ink-subtle">
-              Suelta para enviar. Desliza hacia arriba para cancelar. En
-              escritorio, haz clic para iniciar y detener.
+              {isTouchDevice
+                ? 'Mantén pulsado para grabar y suelta para enviar. Desliza hacia arriba para cancelar.'
+                : 'Haz clic para iniciar y otra vez para detener. Esc descarta la grabación.'}
             </p>
           )}
           <p className="text-[11px] text-ink-subtle">
@@ -457,6 +582,7 @@ export default function VoiceMovementPanel({
             <Sparkles className="h-3 w-3" />
             {cloudActive ? 'Usar voz del navegador' : 'Usar voz precisa'}
           </button>
+          </div>
         </div>
 
         {(cloudActive ? cloud.error : speech.error) && (

@@ -73,16 +73,23 @@ export default function VoiceBatchReview({
   onCompleted,
   onBack,
 }) {
-  const [segments, setSegments] = useState(() =>
-    (parsed.segments || []).map((seg) => ({
+  const [segments, setSegments] = useState(() => {
+    const uids = (parsed.segments || []).map(
+      (_, i) => `seg-${i}-${Math.random().toString(36).slice(2, 8)}`
+    )
+    return (parsed.segments || []).map((seg, i) => ({
       ...seg,
+      uid: uids[i],
+      // Las dependencias llegan por índice; se convierten a id estable para
+      // que sigan siendo válidas si se quita una tarjeta.
+      dependsOnUids: (seg.dependsOn || []).map((idx) => uids[idx]).filter(Boolean),
       saving: false,
       saved: false,
       error: '',
       superseded: false,
       editing: false,
     }))
-  )
+  })
   const [openId, setOpenId] = useState(null)
   const [saving, setSaving] = useState(false)
   const [reorder, setReorder] = useState(true)
@@ -112,18 +119,22 @@ export default function VoiceBatchReview({
   const pendingCount = segments.filter((seg) => !seg.saved).length
   const unconfirmedCount = segments.filter((seg) => !seg.saved && !seg.payload).length
 
-  // Resumen del lote para la confirmación: suma de montos y moneda dominante.
+  // Resumen del lote para la confirmación: solo suma montos de una misma
+  // moneda; mezclar USDT con Bs. daría un total falso.
   const pendingAmounts = segments
     .filter((seg) => !seg.saved)
     .map((seg) => ({
       amount: Number(seg.payload?.amount ?? seg.draft.amount) || 0,
       currency: seg.payload?.currency || seg.draft.amount_currency || seg.draft.currency,
     }))
-  const totalToSave = pendingAmounts.reduce((sum, item) => sum + item.amount, 0)
-  const cur =
-    pendingAmounts.length > 0
-      ? currencyLabel(pendingAmounts[0].currency) || ''
-      : ''
+  const currencies = [...new Set(pendingAmounts.map((p) => p.currency).filter(Boolean))]
+  const uniformCurrency = currencies.length === 1 ? currencies[0] : null
+  const totalToSave = uniformCurrency
+    ? pendingAmounts
+        .filter((p) => p.currency === uniformCurrency)
+        .reduce((sum, item) => sum + item.amount, 0)
+    : null
+  const cur = uniformCurrency ? currencyLabel(uniformCurrency) || '' : ''
 
   const updateSegment = (index, patch) => {
     setSegments((prev) =>
@@ -155,8 +166,13 @@ export default function VoiceBatchReview({
 
     // Los cambios se guardan en un primer pase para que los gastos que
     // dependen de ellos encuentren saldo. Un solo reload por pase.
-    const exchangeIdxs = pending.filter((i) => segments[i].draft.type === 'exchange')
-    const restingIdxs = pending.filter((i) => segments[i].draft.type !== 'exchange')
+    // Si el usuario desactivó el reordenamiento, se respeta el orden dictado.
+    const exchangeIdxs = reorder
+      ? pending.filter((i) => segments[i].draft.type === 'exchange')
+      : []
+    const restingIdxs = reorder
+      ? pending.filter((i) => segments[i].draft.type !== 'exchange')
+      : pending
 
     const failedExchanges = new Set()
     let okCount = 0
@@ -170,7 +186,9 @@ export default function VoiceBatchReview({
           updateSegment(segIndex, { saving: false, saved: true, error: '' })
           okCount += 1
         } else {
-          if (segments[segIndex].draft.type === 'exchange') failedExchanges.add(segIndex)
+          if (segments[segIndex].draft.type === 'exchange') {
+            failedExchanges.add(segments[segIndex].uid)
+          }
           updateSegment(segIndex, {
             saving: false,
             error: errorMap.get(pos) || 'No se pudo guardar',
@@ -191,13 +209,15 @@ export default function VoiceBatchReview({
     // Los dependientes de un cambio fallido no se intentan.
     const runnable = []
     restingIdxs.forEach((segIndex) => {
-      const blockedBy = (segments[segIndex].dependsOn || []).find((dep) =>
-        failedExchanges.has(dep)
+      const seg = segments[segIndex]
+      const blockedUid = (seg?.dependsOnUids || []).find((uid) =>
+        failedExchanges.has(uid)
       )
-      if (blockedBy != null) {
+      if (blockedUid) {
+        const depPos = segments.findIndex((s) => s.uid === blockedUid)
         updateSegment(segIndex, {
           superseded: true,
-          error: `No se intentó: el cambio del movimiento ${blockedBy + 1} falló`,
+          error: `No se intentó: el cambio del movimiento ${depPos + 1} falló`,
         })
         failCount += 1
         return
@@ -289,7 +309,7 @@ export default function VoiceBatchReview({
 
           return (
             <li
-              key={index}
+              key={seg.uid || index}
               className={`rounded-xl border transition ${STATUS_STYLES[status]}`}
             >
               <div className="flex items-start gap-1 px-1.5">
@@ -423,6 +443,7 @@ export default function VoiceBatchReview({
                   </div>
 
                   <MovementForm
+                    key={seg.uid}
                     mode={seg.draft.type}
                     debt={
                       (data.debts || []).find((d) => d.id === seg.draft.debt_id) || null
@@ -474,7 +495,9 @@ export default function VoiceBatchReview({
           <div className="flex-1 rounded-xl border border-accent/40 bg-accent-soft px-3 py-2.5">
             <p className="text-xs font-medium text-accent">
               ¿Guardar {pendingCount} {pendingCount === 1 ? 'movimiento' : 'movimientos'}?
-              Total: {formatInputNumber(totalToSave)} {cur || ''} aprox.
+              {totalToSave != null
+                ? ` Total: ${formatInputNumber(totalToSave)} ${cur} aprox.`
+                : ' Revisa los montos en las tarjetas.'}
             </p>
             <div className="mt-2 flex gap-2">
               <button
