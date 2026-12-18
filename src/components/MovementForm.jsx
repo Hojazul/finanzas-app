@@ -969,7 +969,6 @@ export default function MovementForm({
               setError('')
             }}
             className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
-            autoFocus
           />
           {amountConversionNote && (
             <p className="mt-1 text-[11px] text-ink-subtle">
@@ -1033,7 +1032,6 @@ export default function MovementForm({
               <AmountInput
                 value={calcAmount}
                 onChange={(e) => setCalcAmount(e.target.value)}
-                autoFocus
                 className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
               />
             </div>

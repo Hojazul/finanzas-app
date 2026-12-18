@@ -434,14 +434,6 @@ export default function VoiceMovementPanel({
               Toca para grabar. Luego decide con Aceptar o Cancelar. Esc cancela.
             </p>
           )}
-          <p className="text-[11px] text-ink-subtle">
-            Habla o escribe; nunca se guarda sin tu confirmación.
-          </p>
-          <p className="max-w-xs text-[10px] leading-snug text-ink-subtle">
-            {cloudActive
-              ? 'El audio se envía a un servicio de transcripción para convertirlo en texto. La app no guarda grabaciones.'
-              : 'El audio lo procesa el servicio de voz de tu navegador; la app no guarda grabaciones.'}
-          </p>
           <button
             type="button"
             onClick={toggleCloud}
