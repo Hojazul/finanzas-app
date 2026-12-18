@@ -15,4 +15,4 @@ Documentos completados o históricos. No forman parte del trabajo activo.
 | `PLAN_MOTION_MOVIL_Y_VOZ.md` | Completado (fases 1–8, `Approve`). Tokens de motion, bottom sheets, toasts, press feedback, swipe con velocidad, flujo de voz nuevo y empty states. |
 | `ADD_TARJETA_PAYMENT_METHOD.sql` | Aplicado: migración idempotente del método de pago "Tarjeta". |
 
-Documentos activos fuera del archivo: ninguno.
+Documentos activos fuera del archivo: `docs/PLAN_RENDIMIENTO_Y_PORT.md` (pendiente de implementación).
