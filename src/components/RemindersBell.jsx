@@ -133,7 +133,7 @@ export default function RemindersBell({ reminders = [], onNavigate }) {
 
           {count === 0 ? (
             <p className="px-3 py-5 text-center text-xs text-ink-subtle">
-              No hay recordatorios próximos
+              No hay recordatorios por ahora
             </p>
           ) : (
             <div className="max-h-80 overflow-y-auto">

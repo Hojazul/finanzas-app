@@ -315,103 +315,142 @@ export default function Debts({
   const isReceivable = direction === 'receivable'
   const payDebt = payDebtId ? debts.find((d) => d.id === payDebtId) : null
 
+  const debtSummary = useMemo(() => {
+    let count = 0
+    let totalUSDT = 0
+    for (const d of debts) {
+      if ((d.direction || 'payable') !== direction) continue
+      if (d.archived_at) continue
+      const state = debtStates.get(d.id)
+      const remaining = state ? state.remaining : Number(d.total_amount) || 0
+      if (remaining <= 0.005) continue
+      count += 1
+      totalUSDT += toUSDT(remaining, d.currency, rate, bcvRate)
+    }
+    return { count, totalUSDT }
+  }, [debts, direction, debtStates, rate, bcvRate])
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl bg-surface-subtle p-1 text-xs font-medium">
-          <button
-            type="button"
-            onClick={() => {
-              setDirection('payable')
-              setEditingDebtId(null)
-              setPayDebtId(null)
-            }}
-            className={`rounded-lg px-4 py-2 transition ${
-              direction === 'payable'
-                ? 'bg-surface text-ink shadow-xs'
-                : 'text-ink-muted hover:text-ink'
-            }`}
-          >
-            Por pagar
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setDirection('receivable')
-              setEditingDebtId(null)
-              setPayDebtId(null)
-            }}
-            className={`rounded-lg px-4 py-2 transition ${
-              direction === 'receivable'
-                ? 'bg-surface text-ink shadow-xs'
-                : 'text-ink-muted hover:text-ink'
-            }`}
-          >
-            Por cobrar
-          </button>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-lg font-bold text-ink">Deudas</h2>
+          <p className="text-xs text-ink-subtle">
+            {debtSummary.count} deuda{debtSummary.count === 1 ? '' : 's'}
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setShowArchived((prev) => !prev)}
             aria-pressed={showArchived}
             aria-label={showArchived ? 'Ocultar archivados' : 'Mostrar archivados'}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
               showArchived
-                ? 'border-border bg-surface-subtle text-ink'
-                : 'border-transparent text-ink-subtle hover:bg-surface-subtle/60 hover:text-ink'
+                ? 'border-accent/40 bg-accent-soft text-ink'
+                : 'border-border bg-surface text-ink-muted hover:border-border-strong hover:text-ink'
             }`}
           >
             <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Mostrar archivados</span>
+            <span className="hidden sm:inline">Archivados</span>
           </button>
           <button
             type="button"
             onClick={openCreateForm}
-            className="press inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="press inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-2 text-xs font-semibold text-accent-ink shadow-xs transition hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
           >
-            <Plus className="h-3.5 w-3.5" />
-            {isReceivable ? 'Registrar préstamo' : 'Registrar deuda'}
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            Registrar
           </button>
         </div>
       </div>
 
-      {loadingData && debts.length === 0 ? (
-        <div className="divide-y divide-border rounded-2xl border border-border bg-surface animate-pulse" aria-busy="true">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="space-y-3 p-5">
-              <div className="flex justify-between">
-                <div className="h-4 w-36 rounded bg-surface-subtle" />
-                <div className="h-5 w-24 rounded bg-surface-subtle" />
+      <div className="overflow-hidden rounded-2xl border border-border bg-surface">
+        <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5">
+          <div className="inline-flex rounded-xl bg-surface-subtle p-1 text-xs font-medium">
+            <button
+              type="button"
+              onClick={() => {
+                setDirection('payable')
+                setEditingDebtId(null)
+                setPayDebtId(null)
+              }}
+              className={`rounded-lg px-4 py-1.5 transition ${
+                direction === 'payable'
+                  ? 'bg-surface text-ink shadow-xs'
+                  : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              Por pagar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDirection('receivable')
+                setEditingDebtId(null)
+                setPayDebtId(null)
+              }}
+              className={`rounded-lg px-4 py-1.5 transition ${
+                direction === 'receivable'
+                  ? 'bg-surface text-ink shadow-xs'
+                  : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              Por cobrar
+            </button>
+          </div>
+          <p className="pr-1 text-xs text-ink-subtle">
+            {debtSummary.count > 0 ? (
+              <>
+                <Money
+                  amount={debtSummary.totalUSDT}
+                  currency="USDT"
+                  className="font-semibold text-ink"
+                />{' '}
+                por {isReceivable ? 'cobrar' : 'pagar'}
+              </>
+            ) : (
+              'Sin registros'
+            )}
+          </p>
+        </div>
+
+        {loadingData && debts.length === 0 ? (
+          <div className="divide-y divide-border animate-pulse" aria-busy="true">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="space-y-3 p-5">
+                <div className="flex justify-between">
+                  <div className="h-4 w-36 rounded bg-surface-subtle" />
+                  <div className="h-5 w-24 rounded bg-surface-subtle" />
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-surface-subtle" />
               </div>
-              <div className="h-1.5 w-full rounded-full bg-surface-subtle" />
-            </div>
-          ))}
-        </div>
-      ) : visibleDebts.length === 0 ? (
-        <div className="rounded-2xl border border-border bg-surface py-14 text-center">
-          <p className="text-sm font-medium text-ink-muted">
-            {isReceivable
-              ? 'No tienes préstamos por cobrar registrados'
-              : 'No tienes deudas registradas'}
-          </p>
-          <p className="mt-1 text-xs text-ink-subtle">
-            {isReceivable
-              ? 'Registra un préstamo otorgado para llevar el control de abonos.'
-              : 'Cuando tengas una deuda pendiente, regístrala aquí para recordar la fecha de pago.'}
-          </p>
-          <button
-            type="button"
-            onClick={openCreateForm}
-            className="press mt-4 inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {isReceivable ? 'Registrar préstamo' : 'Registrar deuda'}
-          </button>
-        </div>
-      ) : (
-        <div className="divide-y divide-border rounded-2xl border border-border bg-surface">
+            ))}
+          </div>
+        ) : visibleDebts.length === 0 ? (
+          <div className="py-14 text-center">
+            <p className="text-sm font-medium text-ink-muted">
+              {isReceivable
+                ? 'Todavía no tienes préstamos por cobrar'
+                : 'Todavía no tienes deudas registradas'}
+            </p>
+            <p className="mt-1 text-xs text-ink-subtle">
+              {isReceivable
+                ? 'Anota lo que te deben y ve registrando los abonos a medida que te paguen.'
+                : 'Agrega la primera para saber cuánto debes y cuándo vence.'}
+            </p>
+            <button
+              type="button"
+              onClick={openCreateForm}
+              className="press mt-4 inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {isReceivable ? 'Registrar préstamo' : 'Registrar deuda'}
+            </button>
+          </div>
+        ) : (
+        <div className="divide-y divide-border">
           {visibleDebts.map((debt) => {
             const total = Number(debt.total_amount) || 0
             const state = debtStates.get(debt.id) || { paid: 0, remaining: total, history: [], progress: 0 }
@@ -1022,7 +1061,8 @@ export default function Debts({
             )
           })}
         </div>
-      )}
+        )}
+      </div>
 
       {/* Modal crear deuda */}
       {showForm && (
@@ -1061,7 +1101,6 @@ export default function Debts({
                     setFormError('')
                   }}
                   className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
-                  autoFocus
                 />
               </div>
 

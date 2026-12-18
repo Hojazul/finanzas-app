@@ -23,7 +23,7 @@ const TABS = [
   { id: 'dashboard', label: 'Resumen', icon: LayoutDashboard },
   { id: 'movements', label: 'Movimientos', icon: ArrowLeftRight },
   { id: 'debts', label: 'Deudas', icon: CreditCard },
-  { id: 'savings', label: 'Ahorros', icon: PiggyBank },
+  { id: 'savings', label: 'Ahorro', icon: PiggyBank },
 ]
 
 export default function App() {

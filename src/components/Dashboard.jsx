@@ -534,7 +534,7 @@ export default function Dashboard({
               emptyIntro ? 'motion-fade-up' : ''
             }`}
           >
-            No hay gastos registrados en este período.
+            Todavía no hay gastos en este período.
           </div>
         ) : (
           <div className="space-y-3">
@@ -712,7 +712,7 @@ export default function Dashboard({
                   emptyIntro ? 'motion-fade-up' : ''
                 }`}
               >
-                No hay cuentas registradas.
+                Todavía no tienes cuentas. Agrega una para empezar.
               </p>
             ) : (
               <div className="divide-y divide-border">

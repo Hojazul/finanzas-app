@@ -485,9 +485,9 @@ export default function Movements({
           </div>
         ) : visibleTx.length === 0 ? (
           <div className="py-14 text-center">
-            <p className="text-sm font-medium text-ink-muted">No hay movimientos en este período</p>
+            <p className="text-sm font-medium text-ink-muted">Todavía no hay movimientos en este período</p>
             <p className="mt-1 text-xs text-ink-subtle">
-              Registra un ingreso, gasto, cambio o movimiento entre cuentas para verlo aquí.
+              Anota tu primer ingreso o gasto y aparecerá aquí.
             </p>
             <button
               type="button"
