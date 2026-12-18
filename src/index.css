@@ -19,6 +19,10 @@
   --negative-soft: #fef3f2;
   --warning: #b54708;
   --warning-soft: #fffaeb;
+
+  --motion-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --motion-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --motion-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 html.dark {
@@ -71,6 +75,7 @@ html.dark {
     background-color: var(--bg);
     color: var(--ink);
     font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
   }
 
   html.dark {
@@ -117,12 +122,42 @@ html.dark {
   border-radius: 9999px;
   background-color: var(--accent);
   transform-origin: left center;
-  animation: loading-bar 1.2s ease-in-out infinite;
+  animation: loading-bar 1.2s linear infinite;
 }
 
+/* Press feedback: respuesta del sistema al tocar */
+.press {
+  transition: transform 160ms var(--motion-ease-out);
+}
+
+.press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@keyframes motion-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+/* Reduced motion: apaga desplazamientos y pulsos, conserva opacidad/color */
 @media (prefers-reduced-motion: reduce) {
-  .loading-bar::after {
-    animation-duration: 2.4s;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .motion-fade {
+    transition-duration: 150ms !important;
   }
 }
 
