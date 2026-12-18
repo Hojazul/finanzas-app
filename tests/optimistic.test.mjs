@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { applyActionResult } from '../src/lib/optimistic.js'
+import { applyActionResult, tablesForKinds } from '../src/lib/optimistic.js'
 
 const emptyData = () => ({
   accounts: [],
@@ -142,4 +142,40 @@ test('optimistic: las cuentas nuevas respetan el orden de creación', () => {
     next.accounts.map((a) => a.id),
     ['a1', 'a2']
   )
+})
+
+test('refetch selectivo: una categoría solo recarga categories', () => {
+  assert.deepEqual(tablesForKinds('category'), ['categories'])
+  assert.deepEqual(tablesForKinds('paymentMethod'), ['payment_methods'])
+  assert.deepEqual(tablesForKinds('account'), ['accounts'])
+  assert.deepEqual(tablesForKinds('deleteDebt'), ['debts'])
+})
+
+test('refetch selectivo: un movimiento incluye legs y los estados derivados', () => {
+  const tables = tablesForKinds('movement')
+  assert.ok(tables.includes('movements'))
+  assert.ok(tables.includes('movement_legs'))
+  assert.ok(tables.includes('debts'))
+  assert.ok(tables.includes('savings_goals'))
+  // Nunca se piden tablas que un movimiento no puede cambiar.
+  assert.ok(!tables.includes('categories'))
+  assert.ok(!tables.includes('payment_methods'))
+  assert.ok(!tables.includes('accounts'))
+})
+
+test('refetch selectivo: crear deuda con cuenta recarga también movimientos', () => {
+  const tables = tablesForKinds('debt')
+  assert.ok(tables.includes('debts'))
+  assert.ok(tables.includes('movements'))
+  assert.ok(tables.includes('movement_legs'))
+})
+
+test('refetch selectivo: varias escrituras se unifican sin duplicados', () => {
+  const merged = tablesForKinds(['category', 'paymentMethod', 'category'])
+  assert.deepEqual(merged.sort(), ['categories', 'payment_methods'])
+})
+
+test('refetch selectivo: un tipo desconocido no fuerza recarga parcial', () => {
+  assert.equal(tablesForKinds('desconocido'), null)
+  assert.equal(tablesForKinds([]), null)
 })

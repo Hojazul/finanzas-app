@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Settings, Loader2, ChevronDown, Check, Eye, EyeOff } from 'lucide-react'
+import { Settings, Loader2, ChevronDown, Check, Eye, EyeOff, CloudOff } from 'lucide-react'
 import { formatNumber } from '../lib/formatters'
 import RemindersBell from './RemindersBell'
 
@@ -15,6 +15,7 @@ export default function RateBar({
   onChangeDisplayCurrency,
   loadingData,
   hideLoadingBadge = false,
+  pendingWrites = 0,
   onOpenSettings,
   reminders = [],
   onNavigate,
@@ -112,7 +113,7 @@ export default function RateBar({
   }
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-surface/90 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-border bg-surface md:bg-surface/90 md:backdrop-blur-md">
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
         {/* Marca */}
         <div className="flex items-center gap-2.5 min-w-0">
@@ -127,6 +128,15 @@ export default function RateBar({
               <span className="inline-flex items-center gap-1 rounded-full bg-surface-subtle px-2 py-0.5 text-[10px] font-medium text-ink-muted">
                 <Loader2 className="h-3 w-3 animate-spin text-accent" />
                 <span className="hidden xs:inline">Cargando</span>
+              </span>
+            )}
+            {pendingWrites > 0 && (
+              <span
+                className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2 py-0.5 text-[10px] font-semibold text-warning"
+                title={`${pendingWrites} guardado${pendingWrites === 1 ? '' : 's'} esperando conexión`}
+              >
+                <CloudOff className="h-3 w-3" />
+                {pendingWrites}
               </span>
             )}
           </div>

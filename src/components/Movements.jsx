@@ -32,7 +32,6 @@ import {
   movementSign,
 } from '../lib/ledger/constants'
 import {
-  buildLegsByMovement,
   getVisibleMovements,
 } from '../lib/ledger/selectors'
 
@@ -47,6 +46,11 @@ const SWIPE_ACTION_WIDTH = 76
 
 // Referencia estable: evita crear un array nuevo por fila en cada render.
 const EMPTY_LEGS = []
+
+// Página del historial (Fase 3). Con historiales largos, pintar todos los
+// movimientos bloqueaba el hilo principal: ahora se muestra el primer bloque y
+// se amplía a demanda, sin virtualizador extra.
+export const MOVEMENTS_PAGE_SIZE = 100
 
 /**
  * Fila de la lista de movimientos.
@@ -386,6 +390,7 @@ function formatAccountLabel(account) {
 
 export default function Movements({
   data,
+  derived,
   rate,
   bcvRate,
   loadingData = false,
@@ -422,11 +427,8 @@ export default function Movements({
 
   useLockBodyScroll(showForm || Boolean(voidTarget))
 
-  const legsByMovement = useMemo(
-    () => buildLegsByMovement(data.movement_legs || []),
-    [data.movement_legs]
-  )
-  const today = todayISO()
+  const legsByMovement = derived.legsByMovement
+  const today = derived.today
   const visibleTx = useMemo(
     () =>
       getVisibleMovements(
@@ -442,9 +444,23 @@ export default function Movements({
     [data.movements, filterPeriod, filterType, filterCategory, includeVoided, today]
   )
 
+  // Página visible del historial. Se reinicia cuando cambian los filtros para
+  // no dejar al usuario con un límite heredado de otra consulta.
+  const [pageSize, setPageSize] = useState(MOVEMENTS_PAGE_SIZE)
+  const visiblePageTx = useMemo(
+    () => pageSize >= visibleTx.length ? visibleTx : visibleTx.slice(0, pageSize),
+    [visibleTx, pageSize]
+  )
+  const hasMoreTx = visiblePageTx.length < visibleTx.length
+
+  // Al cambiar filtros se vuelve a la primera página.
+  useEffect(() => {
+    setPageSize(MOVEMENTS_PAGE_SIZE)
+  }, [filterPeriod, filterType, filterCategory, includeVoided])
+
   const groupedTx = useMemo(() => {
     const groups = []
-    for (const movement of visibleTx) {
+    for (const movement of visiblePageTx) {
       const last = groups[groups.length - 1]
       if (last && last.date === movement.date) {
         last.items.push(movement)
@@ -453,35 +469,14 @@ export default function Movements({
       }
     }
     return groups
-  }, [visibleTx])
+  }, [visiblePageTx])
 
-  const accountById = useMemo(
-    () => new Map((data.accounts || []).map((a) => [a.id, a])),
-    [data.accounts]
-  )
-  const categoryById = useMemo(
-    () => new Map((data.categories || []).map((c) => [c.id, c])),
-    [data.categories]
-  )
-  const sortedCategories = useMemo(
-    () =>
-      [...(data.categories || [])].sort((a, b) =>
-        String(a.name || '').localeCompare(String(b.name || ''), 'es')
-      ),
-    [data.categories]
-  )
-  const methodById = useMemo(
-    () => new Map((data.payment_methods || []).map((m) => [m.id, m])),
-    [data.payment_methods]
-  )
-  const debtById = useMemo(
-    () => new Map((data.debts || []).map((d) => [d.id, d])),
-    [data.debts]
-  )
-  const goalById = useMemo(
-    () => new Map((data.savings_goals || []).map((g) => [g.id, g])),
-    [data.savings_goals]
-  )
+  const accountById = derived.accountById
+  const categoryById = derived.categoryById
+  const sortedCategories = derived.sortedCategories
+  const methodById = derived.methodById
+  const debtById = derived.debtById
+  const goalById = derived.goalById
 
   const openMovementModal = (initialMode = 'expense') => {
     setMode(initialMode)
@@ -888,6 +883,22 @@ export default function Movements({
         )}
       </div>
 
+      {/* Paginación del historial (Fase 3): el resto se pide a demanda. */}
+      {hasMoreTx && (
+        <div className="flex flex-col items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setPageSize((n) => n + MOVEMENTS_PAGE_SIZE)}
+            className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-xs font-semibold text-ink-muted transition hover:border-border-strong hover:text-ink sm:w-auto sm:px-6"
+          >
+            Cargar más movimientos
+          </button>
+          <p className="text-[11px] tabular-nums text-ink-subtle">
+            {visiblePageTx.length} de {visibleTx.length}
+          </p>
+        </div>
+      )}
+
       {/* Modal registrar movimiento */}
       {showForm && (
         <ModalShell
@@ -968,6 +979,7 @@ export default function Movements({
                   key={mode}
                   mode={mode}
                   data={data}
+                  derived={derived}
                   rate={rate}
                   bcvRate={bcvRate}
                   onCancel={() => setShowForm(false)}
@@ -978,6 +990,7 @@ export default function Movements({
             ) : (
               <VoiceMovementPanel
                 data={data}
+                derived={derived}
                 rate={rate}
                 bcvRate={bcvRate}
                 actions={actions}

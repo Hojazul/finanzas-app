@@ -33,9 +33,9 @@ export function useCloudRecorder() {
   const [supported] = useState(() => cloudSpeechSupported())
   const [status, setStatus] = useState('idle') // idle | recording | uploading | error
   const [seconds, setSeconds] = useState(0)
-  const [level, setLevel] = useState(0)
   const [transcript, setTranscript] = useState('')
   const [error, setError] = useState('')
+  const [availableLevel, setAvailableLevel] = useState(false)
 
   const recorderRef = useRef(null)
   const streamRef = useRef(null)
@@ -46,6 +46,7 @@ export function useCloudRecorder() {
   const audioCtxRef = useRef(null)
   const analyserRef = useRef(null)
   const rafRef = useRef(null)
+  const hostRef = useRef(null)
   const recordStartedAtRef = useRef(0)
   const uploadStartedAtRef = useRef(0)
 
@@ -59,10 +60,18 @@ export function useCloudRecorder() {
       audioCtxRef.current.close?.().catch?.(() => {})
       audioCtxRef.current = null
     }
-    setLevel(0)
+    if (hostRef.current) {
+      hostRef.current.style.setProperty('--audio-level', '0')
+    }
   }, [])
 
-  /** Nivel de audio 0..1 suavizado, para el visualizador del panel. */
+  /**
+   * Nivel de audio 0..1 suavizado, para el visualizador del panel.
+   *
+   * Fase 4: el nivel se escribe en `--audio-level` sobre la `ref` del
+   * visualizador en vez de en estado de React. Antes cada fotograma
+   * re-renderizaba el panel entero (~60 renders/s mientras se grababa).
+   */
   const startLevel = useCallback((stream) => {
     stopLevel()
     const Ctor = window.AudioContext || window.webkitAudioContext
@@ -76,6 +85,7 @@ export function useCloudRecorder() {
       source.connect(analyser)
       audioCtxRef.current = audio
       analyserRef.current = analyser
+      setAvailableLevel(true)
       const buffer = new Uint8Array(analyser.fftSize)
       let smooth = 0
       const tick = () => {
@@ -91,7 +101,9 @@ export function useCloudRecorder() {
         const rms = Math.sqrt(sum / buffer.length)
         const target = Math.min(1, rms * 3.2)
         smooth += (target - smooth) * 0.25
-        setLevel(smooth)
+        if (hostRef.current) {
+          hostRef.current.style.setProperty('--audio-level', smooth.toFixed(3))
+        }
         rafRef.current = requestAnimationFrame(tick)
       }
       rafRef.current = requestAnimationFrame(tick)
@@ -106,6 +118,7 @@ export function useCloudRecorder() {
       timerRef.current = null
     }
     stopLevel()
+    setAvailableLevel(false)
     streamRef.current?.getTracks?.().forEach((t) => t.stop())
     streamRef.current = null
     recorderRef.current = null
@@ -294,7 +307,8 @@ export function useCloudRecorder() {
     busy: status === 'recording' || status === 'uploading',
     seconds,
     maxSeconds: MAX_MS / 1000,
-    level,
+    hostRef,
+    levelAvailable: availableLevel,
     transcript,
     error,
     start,

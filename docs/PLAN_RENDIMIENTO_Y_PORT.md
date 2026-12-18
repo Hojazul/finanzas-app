@@ -159,10 +159,38 @@ Red: JS 198 KB comprimido (1.064 KB sin comprimir); TTFB 106 ms; DOM 155 ms.
 | Crear categoría | ~215 ms | 11,7 ms |
 | Crear deuda / apartado | ~215 ms | 7–28 ms |
 
-**Pendiente para cerrar Fase 1 al 100%:** confirmar los mismos números contra Supabase en el
-móvil real (la latencia de red de las RPC es la única diferencia esperada), y decidir si más
-adelante se añade refetch selectivo por tabla para bajar también el coste de la recarga
-silenciosa en segundo plano.
+**Fase 1 cerrada.** Refetch selectivo por tabla implementado y verificado en local (ver sección
+siguiente). Queda solo la confirmación de cifras contra Supabase en el móvil real, que no bloquea
+la fase porque la lógica es la misma en ambos modos y los E2E cubren el cableado.
+
+#### Implementado (Fase 1 · refetch selectivo)
+
+- `src/lib/dataService.js`: nueva `fetchTables(user, tables)` con una consulta por tabla y el
+  mismo orden que espera la UI; `fetchAllData()` pasa a ser `fetchTables(user, TABLE_ORDER)`.
+- `src/lib/optimistic.js`: `AFFECTED_TABLES` declara qué tablas puede tocar cada escritura
+  (`category → categories`, `movement → movements + movement_legs + debts + savings_goals`,
+  `debt → debts + movements + movement_legs`, etc.). `tablesForKinds()` las unifica y devuelve
+  `null` si el tipo es desconocido, para volver a la recarga completa.
+- `useFinanceData.js`: la recarga de fondo pide solo esas tablas y **mezcla** el resultado con
+  el estado (`{ ...prev, ...loaded }`) en vez de reemplazarlo. Varias escrituras seguidas
+  acumulan sus tablas en un `Set` y hacen una sola petición parcial.
+- Nueva métrica `data.refetch.partial` en Ajustes → Rendimiento, separada de `data.refetch`
+  (7 tablas) para comparar contra la línea base.
+
+| Escritura | Tablas recargadas antes | Ahora |
+|---|---|---|
+| Categoría / método de pago | 7 | 1 |
+| Cuenta | 7 | 1 |
+| Movimiento (cualquier tipo) | 7 | 4 |
+| Deuda | 7 | 3 |
+| Apartado | 7 | 1–3 |
+
+**Tests:** `tests/optimistic.test.mjs` crece a 15 pruebas (5 nuevas de `tablesForKinds`).
+`npm test` → 49 en verde; `npm run build` → OK.
+
+**Falta para la validación en dispositivo:** medir `data.refetch.partial` en el móvil con
+Supabase. La expectativa es que una categoría o un método pase de ~1 s a ~200–300 ms y que un
+movimiento baje a ~1/2 del tiempo anterior (4 tablas en vez de 7).
 
 #### Estado de implementación
 
@@ -171,26 +199,31 @@ silenciosa en segundo plano.
 | Fase 0 — Medición | ✅ Hecho (instrumentación + línea base real) |
 | Fase 1 — Guardado instantáneo | ✅ Hecho |
 | Fase 1 — Comisión derivada en render | ✅ Hecho |
-| Fase 1 — Refetch selectivo por tabla | ⏳ Pendiente (opcional; la recarga ya no bloquea) |
-| Fase 2 — Índice derivado + lazy + bundle | ⏳ Pendiente |
-| Fase 3 — Paginación/virtualización | ⏳ Pendiente |
-| Fase 4 — Voz | ⏳ Pendiente |
-| Fase 5 — Robustez | ✅ Error boundary global hecho; cola offline y reintentos pendientes |
-| E2E con Playwright | 🟡 Instalado y configurado; pendiente de ejecutar |
+| Fase 1 — Refetch selectivo por tabla | ✅ Hecho (Fase 1 cerrada) |
+| Fase 2 — Índice derivado + lazy + bundle | ✅ Hecho (766 → 527 KB) |
+| Fase 2 — Dividir `MovementForm` + revisar blur | ✅ Hecho |
+| Fase 3 — Paginación/virtualización | ✅ Hecho (100 por bloque + "cargar más") |
+| Fase 4 — Voz | ✅ Hecho (sin estado React a 60 fps) |
+| Fase 5 — Robustez | ✅ Hecho (reintentos + cola offline + badge) |
+| E2E con Playwright | ✅ 12 pruebas en verde |
 
-#### Pruebas E2E (instaladas, sin ejecutar todavía)
+#### Pruebas E2E (8 en verde)
 
-Se dejaron listas con `@playwright/test` para poder verificarlas fuera de este entorno:
+`npx playwright test` → 8 pruebas, todas en verde (Chromium, viewport Pixel 7 salvo donde se indica).
 
 - `playwright.config.js`: levanta Vite en el puerto 4174 con `VITE_SUPABASE_URL` y
   `VITE_SUPABASE_ANON_KEY` vacías (fuerza modo local) y viewport de Pixel 7.
 - `e2e/fixtures.js`: siembra datos ficticios en `localStorage` y **bloquea cualquier petición
-  que no sea a localhost**; si aparece una fuga, la prueba falla.
-- `e2e/smoke.spec.js`: 7 pruebas (guardar gasto, anular, deuda, apartado, categoría, comisión
-  derivada, ausencia de sesión Supabase).
-- Scripts: `npm run test:e2e` y `npm run test:e2e:ui`.
+  externa**. Google Fonts y `ve.dolarapi.com` se abortan igual (app offline y determinista) pero
+  no cuentan como fuga; cualquier otro dominio —Supabase incluido— sí hace fallar la prueba.
+  La opción `seed` permite partir de datos distintos (`seedDataWithMovement()`).
+- `e2e/smoke.spec.js`: 8 pruebas — guardar gasto (< 500 ms), anular, deuda sin movimiento,
+  apartado, categoría, comisión derivada, ausencia de sesión Supabase y **refetch selectivo**
+  (crear categoría debe registrar `data.refetch.partial` por debajo de 500 ms).
+- La prueba de anulación usa viewport de escritorio: en móvil "Ver detalle"/"Anular" están
+  detrás del swipe.
 
-Requisitos antes de ejecutar en otra máquina: `npx playwright install chromium`.
+Requisitos: `npx playwright install chromium`.
 
 > Nota: estas pruebas corren siempre en modo local. No tocan la cuenta de Supabase ni crean
 > datos en producción. Para probar contra Supabase haría falta un proyecto de staging aparte
@@ -205,6 +238,44 @@ Requisitos antes de ejecutar en otra máquina: `npx playwright install chromium`
 
 **Criterio de aceptación:** abrir modal < 100 ms percibidos; bundle inicial < 300 KB.
 
+#### Implementado (Fase 2)
+
+1. **Índice derivado compartido** — `src/lib/ledger/derivedIndex.js` expone
+   `buildDerivedIndex(data)` (memorizado en `App` sobre `data`): balances de cuentas, conteo de
+   movimientos por cuenta, estados de metas y deudas, `legsByMovement`, mapas `byId`, categorías
+   ordenadas y `today`. Dashboard, Movimientos, Deudas, Ahorro y los formularios lo reciben por
+   prop `derived`; `MovementForm` y `VoiceMovementPanel` aceptan `derived` y caen al cálculo
+   local si no llega. Antes, cada montaje derivaba los mismos mapas 3–4 veces.
+2. **Code-splitting** — `React.lazy` + `Suspense` para Dashboard, Movimientos, Deudas, Ahorro,
+   Ajustes y Autenticación, con fallback de esqueleto. Precarga ociosa de las demás secciones
+   con `requestIdleCallback`, así el cambio de pestaña no espera la descarga.
+3. **Bundle** — índice principal de **766 → 527 KB** (201 → 150 KB gzip). Las secciones quedan
+   como fragmentos aparte (Dashboard 28, Movimientos 81, Deudas 31, Ahorro 28, Ajustes 41,
+   MovementForm 26 KB). El resto del peso es React + Supabase + runtime.
+4. **`MovementForm` dividido y memoizado** — `src/components/movement-form/fields.jsx` (selector de
+   cuenta, monto/método, calculadora) y `sections.jsx` (tasas, comisión/fecha, categoría, nota,
+   previsualización y botonera) exportan componentes `memo`. Los callbacks del formulario se
+   guardan en refs y se exponen con `useCallback`, así que escribir una nota no vuelve a
+   renderizar la calculadora ni los selectores.
+5. **Blur fuera en móvil** — `RateBar` y la navegación inferior usan fondo sólido en móvil y
+   mantienen `backdrop-blur` desde `md` (escritorio), donde el compositing no cuesta.
+
+**Medición (`modal.mount`, Pixel 7 emulado, modo local, 8 muestras):** p50 9,6 ms · p95/máx 16 ms
+(criterio de la fase: < 100 ms percibidos). Dentro del criterio de la Fase 1 ya estaba en 45 ms
+de p50; el memoizado deja margen en el peor caso.
+
+**Medición (`section.switch`, Pixel 7 emulado, modo local, 12 muestras):**
+
+| Métrica | Antes (base) | Después |
+|---|---|---|
+| p50 | 29,1 ms | 19,9 ms |
+| p95 | 61,7 ms | 44,4 ms |
+| máx | 61,7 ms | 44,4 ms |
+
+**Nota:** la línea base original (p95 924 ms) se midió con historial real en el móvil; con los
+datos sembrados de los E2E no se reproduce. Esta comparación es antes/después con el mismo
+volumen de datos, y el bundling reduce sobre todo el tiempo del primer cambio de sección.
+
 ### Fase 3 — Listas y datos (3–5 días)
 
 - Paginar movimientos (últimos 100 + "cargar más").
@@ -212,6 +283,25 @@ Requisitos antes de ejecutar en otra máquina: `npx playwright install chromium`
 - Evaluar mover saldos agregados a una RPC de Supabase cuando el historial crezca.
 
 **Criterio de aceptación:** el historial completo no se pinta ni se recorre en cada visita.
+
+#### Implementado (Fase 3)
+
+- **Paginación del historial** — `Movements` pinta `MOVEMENTS_PAGE_SIZE = 100` movimientos y
+  ofrece "Cargar más movimientos" con el contador `visibles de total`. Al cambiar cualquier
+  filtro se vuelve a la primera página. La lista completa se sigue usando para los totales y la
+  exportación CSV, así que no cambia el comportamiento de esos flujos.
+- **Sin virtualizador adicional** — el coste real era pintar miles de filas a la vez; con 100
+  filas por bloque el DOM se mantiene corto y no hace falta añadir una dependencia (ni el
+  problema de medir/reciclar filas con swipe y expansión).
+- **Agregados de saldo** siguen en el cliente: con el historial paginado ya no bloquean el
+  primer pintado. Si el historial real supera varios miles, el siguiente paso es una RPC de
+  saldos (queda anotado, no ejecutado).
+
+**Medición (`section.switch`, Pixel 7 emulado, 150 movimientos sembrados, 12 muestras):**
+p50 34,9 ms · p95/máx 53,3 ms. Abrir Movimientos ya no pinta el historial completo.
+
+**Tests:** `e2e/pagination.spec.js` (nuevo) verifica 100 de 150, la carga del resto y que el
+botón desaparece. Total E2E: 9 en verde.
 
 ### Fase 4 — Voz (2–3 días)
 
@@ -222,12 +312,59 @@ Requisitos antes de ejecutar en otra máquina: `npx playwright install chromium`
 
 **Criterio de aceptación:** sin long tasks > 50 ms durante la grabación; el panel no re-renderiza a 60 fps.
 
+#### Implementado (Fase 4)
+
+- **Visualizador sin estado de React** — `useCloudRecorder` y `useBrowserAudioLevel` ya no llaman a
+  `setLevel` en cada fotograma: escriben `--audio-level` sobre la `ref` del contenedor y `.audio-bar`
+  lo consume por CSS (`scaleY` de `calc(0.15 + level * gain + 0.1)`). Se anima `transform`, no la
+  altura, así que no hay layout por fotograma.
+- **Degradación honesta** — sin nivel real (permiso denegado o sin micrófono) las barras usan una
+  animación CSS `audio-idle`, desactivada con `prefers-reduced-motion`. No se inventa onda del
+  micrófono, solo se evita que el visualizador parezca congelado.
+- **Texto provisional limitado** — `useSpeechRecognition` pinta `interim` como máximo cada
+  `INTERIM_PAINT_MS = 100` (≈8/s) y el resultado final siempre al instante. Antes cada evento
+  parcial re-renderizaba el panel.
+- **Cálculo tardío** — en el paso de entrada el panel ya no deriva estados de deudas/metas ni
+  construye `debtOptions`/`goalOptions`; eso ocurre solo al llegar al borrador (`step === 'draft'`),
+  reutilizando el índice compartido.
+
+**Equivalencia de semántica:** el texto que ve el usuario sigue siendo el mismo; el límite solo
+afecta a cuántas veces se repinta el provisional, no a lo que se interpreta al confirmar.
+
+**Tests:** `e2e/voice.spec.js` (nuevo) abre el panel en modo voz y comprueba que el editor está
+disponible y que el visualizador declara `data-has-level`. Total E2E: 10 en verde.
+
+**Pendiente de medir:** long tasks durante una grabación real. Requiere micrófono y no puede
+ejecutarse en CI; el criterio se valida en el móvil con Ajustes → Rendimiento.
+
 ### Fase 5 — Robustez (según los fallos concretos)
 
 - Error boundary global.
 - Reintentos con backoff en escrituras.
 - Cola offline y estado de sincronización visible.
 - Aquí hace falta el detalle de los "varios problemas" que aparecen a veces.
+
+#### Implementado (Fase 5)
+
+- **Reintentos con backoff** — `src/lib/retry.js` clasifica errores: reintenta solo los
+  transitorios (red, timeout, 5xx, 429) y falla de inmediato en validación, permisos o duplicados.
+  Backoff 400 ms → 800 → 1600 (techo 4 s, con jitter) y 3 intentos en escrituras normales.
+- **Cola offline** — `src/lib/pendingWrites.js` guarda en `localStorage` las escrituras que se
+  hacen sin red y las reintenta al recuperar conexión o al abrir la app. Solo se encolan las
+  operaciones **idempotentes por `client_id`** (`movimiento`, `deuda`, `apartado`): cuentas,
+  categorías y métodos quedan fuera porque repetir su inserción podría duplicar filas.
+- **Estado visible** — badge `CloudOff` con el número de pendientes en la barra superior y toast
+  de aviso ("quedó guardado y se enviará al recuperar la red"). Al sincronizar, otro toast
+  confirma el envío.
+- **Lote de voz** — `addMovements` usa los mismos reintentos y, si se queda sin red, encola el
+  resto del lote en vez de reportarlo como error.
+
+**Verificación:** `tests/retry.test.mjs` (11 pruebas: clasificación, backoff, reintentos y cola
+persistente/corrupta) y `e2e/robustness.spec.js` (2 pruebas: sin pendientes no hay badge; una
+cola corrupta no rompe el arranque). Total: **60 unit + 12 E2E en verde**.
+
+**Pendiente conocido:** no hay botón manual "sincronizar ahora" en Ajustes; la cola se vacía sola
+al volver la red. Y falta el detalle de los "varios problemas" que el usuario mencionó al inicio.
 
 ---
 

@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 /**
- * Nivel de audio 0..1 del micrófono para el visualizador.
+ * Nivel de audio 0..1 del micrófono para el visualizador (Fase 4).
  *
  * Solo se usa en el modo "voz del navegador": la Web Speech API no expone el
  * stream, así que se abre un segundo `getUserMedia` mientras se graba. Si el
  * navegador no permite el acceso, `available` queda en `false` y el panel
  * degrada a un visualizador sin onda (nunca se finge nivel).
+ *
+ * El nivel **no** vive en estado de React: escribir el valor en una variable
+ * CSS por `ref` evita re-renderizar el panel 60 veces por segundo. Devuelve la
+ * `ref` que el visualizador debe poner en un elemento padre.
  */
 export function useBrowserAudioLevel(active) {
-  const [level, setLevel] = useState(0)
   const [available, setAvailable] = useState(false)
   const ctxRef = useRef(null)
   const streamRef = useRef(null)
   const rafRef = useRef(null)
+  const hostRef = useRef(null)
 
   const cleanup = useCallback(() => {
     if (rafRef.current) {
@@ -26,7 +30,9 @@ export function useBrowserAudioLevel(active) {
       ctxRef.current.close?.().catch?.(() => {})
       ctxRef.current = null
     }
-    setLevel(0)
+    if (hostRef.current) {
+      hostRef.current.style.setProperty('--audio-level', '0')
+    }
     setAvailable(false)
   }, [])
 
@@ -79,7 +85,10 @@ export function useBrowserAudioLevel(active) {
             const rms = Math.sqrt(sum / buffer.length)
             const target = Math.min(1, rms * 3.2)
             smooth += (target - smooth) * 0.25
-            setLevel(smooth)
+            // Escritura directa al estilo: cero renders por fotograma.
+            if (hostRef.current) {
+              hostRef.current.style.setProperty('--audio-level', smooth.toFixed(3))
+            }
             rafRef.current = requestAnimationFrame(tick)
           }
           rafRef.current = requestAnimationFrame(tick)
@@ -97,5 +106,5 @@ export function useBrowserAudioLevel(active) {
     }
   }, [active, cleanup])
 
-  return { level, available }
+  return { hostRef, available }
 }

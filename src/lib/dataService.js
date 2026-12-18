@@ -25,49 +25,74 @@ async function callRpc(name, params) {
   return data
 }
 
-export async function fetchAllData(user) {
-  if (!isCloudMode(user)) {
-    return local.loadLocalData()
-  }
+// Orden en que se piden las tablas. También es el orden por defecto de
+// `fetchTables`, así que pedir "todo" sigue siendo equivalente a `fetchAllData`.
+export const TABLE_ORDER = [
+  'accounts',
+  'categories',
+  'payment_methods',
+  'movements',
+  'movement_legs',
+  'debts',
+  'savings_goals',
+]
 
-  const [
-    accountsRes,
-    categoriesRes,
-    methodsRes,
-    movementsRes,
-    legsRes,
-    debtsRes,
-    goalsRes,
-  ] = await Promise.all([
-    supabase.from('accounts').select('*').order('created_at', { ascending: true }),
+// Una consulta por tabla, con el mismo orden que la app espera al pintar.
+const TABLE_QUERIES = {
+  accounts: () => supabase.from('accounts').select('*').order('created_at', { ascending: true }),
+  categories: () =>
     supabase.from('categories').select('*').order('created_at', { ascending: true }),
+  payment_methods: () =>
     supabase
       .from('payment_methods')
       .select('*')
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true }),
+  movements: () =>
     supabase
       .from('movements')
       .select('*')
       .order('date', { ascending: false })
       .order('created_at', { ascending: false }),
+  movement_legs: () =>
     supabase.from('movement_legs').select('*').order('created_at', { ascending: true }),
-    supabase.from('debts').select('*').order('created_at', { ascending: false }),
+  debts: () => supabase.from('debts').select('*').order('created_at', { ascending: false }),
+  savings_goals: () =>
     supabase.from('savings_goals').select('*').order('created_at', { ascending: true }),
-  ])
+}
 
+/**
+ * Trae solo las tablas pedidas y devuelve un objeto parcial.
+ *
+ * Las escrituras ya aplican su resultado al estado (`optimistic.js`), así que
+ * la recarga de fondo solo necesita corregir las tablas que esa escritura pudo
+ * tocar. En modo local devuelve las mismas claves leyendo el motor local (no
+ * hay red que ahorrar, solo se mantiene la misma forma de respuesta).
+ */
+export async function fetchTables(user, tables = TABLE_ORDER) {
+  const wanted = TABLE_ORDER.filter((table) => tables.includes(table))
+  if (wanted.length === 0) return {}
+
+  if (!isCloudMode(user)) {
+    const state = local.loadLocalData()
+    const picked = {}
+    for (const table of wanted) picked[table] = state[table] ?? []
+    return picked
+  }
+
+  const results = await Promise.all(wanted.map((table) => TABLE_QUERIES[table]()))
   const context =
     'No se pudieron cargar los datos (revisa la conexión y el esquema de Supabase)'
 
-  return {
-    accounts: assertNoError(accountsRes, context),
-    categories: assertNoError(categoriesRes, context),
-    payment_methods: assertNoError(methodsRes, context),
-    movements: assertNoError(movementsRes, context),
-    movement_legs: assertNoError(legsRes, context),
-    debts: assertNoError(debtsRes, context),
-    savings_goals: assertNoError(goalsRes, context),
-  }
+  const loaded = {}
+  wanted.forEach((table, index) => {
+    loaded[table] = assertNoError(results[index], context)
+  })
+  return loaded
+}
+
+export async function fetchAllData(user) {
+  return fetchTables(user, TABLE_ORDER)
 }
 
 // ---------------------------------------------------------------------------

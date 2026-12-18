@@ -21,6 +21,7 @@ const METRIC_LABELS = {
   'nav.dom': 'DOM interactivo',
   'data.load': 'Carga inicial de datos (7 tablas)',
   'data.refetch': 'Recarga tras guardar (7 tablas)',
+  'data.refetch.partial': 'Recarga tras guardar (solo tablas afectadas)',
   'save.write': 'Guardar: escritura',
   'save.total': 'Guardar: total hasta cerrar modal',
   'modal.mount': 'Abrir modal (clic → visible)',

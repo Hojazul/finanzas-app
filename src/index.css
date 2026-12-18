@@ -202,6 +202,51 @@ html.dark {
   transition: width 300ms var(--motion-ease-out);
 }
 
+/* Visualizador de voz: el nivel llega por `--audio-level` (variable CSS que
+   escribe el hook en cada fotograma) en vez de por estado de React. Se anima
+   `transform` y no la altura, así no provoca layout. */
+.audio-bar {
+  transform: scaleY(0.3);
+}
+[data-has-level='true'] .audio-bar {
+  transform: scaleY(
+    calc(0.15 + (var(--audio-level, 0) * var(--audio-gain, 1)) + 0.1)
+  );
+}
+/* Sin nivel real (navegador sin micrófono o permiso denegado) el visualizador
+   sigue "vivo" con una animación CSS: no se inventa una onda del micrófono,
+   solo se evita que parezca congelado. */
+[data-has-level='false'] .audio-bar {
+  animation: audio-idle 1.4s var(--motion-ease-in-out) infinite;
+}
+[data-has-level='false'] .audio-bar:nth-child(2) {
+  animation-delay: 120ms;
+}
+[data-has-level='false'] .audio-bar:nth-child(3) {
+  animation-delay: 240ms;
+}
+[data-has-level='false'] .audio-bar:nth-child(4) {
+  animation-delay: 160ms;
+}
+[data-has-level='false'] .audio-bar:nth-child(5) {
+  animation-delay: 80ms;
+}
+@keyframes audio-idle {
+  0%,
+  100% {
+    transform: scaleY(0.22);
+  }
+  50% {
+    transform: scaleY(0.5);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-has-level='false'] .audio-bar {
+    animation: none;
+    transform: scaleY(0.3);
+  }
+}
+
 /* --- Toasts: entrada y salida por el mismo borde -------------------------- */
 .toast-item {
   transform: translateY(0);

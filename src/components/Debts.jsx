@@ -51,6 +51,7 @@ const isDebtSettled = (state) => (state?.remaining || 0) <= 0.005
 
 export default function Debts({
   data,
+  derived,
   rate,
   bcvRate,
   loadingData = false,
@@ -117,23 +118,11 @@ export default function Debts({
   const accounts = data.accounts || []
   const paymentMethods = data.payment_methods || []
 
-  const debtStates = useMemo(() => getDebtStatesMap(debts, movements), [debts, movements])
-  const accountBalances = useMemo(
-    () => getAccountBalanceMap(accounts, movements, data.movement_legs || []),
-    [accounts, movements, data.movement_legs]
-  )
-  const legsByMovement = useMemo(
-    () => buildLegsByMovement(data.movement_legs || []),
-    [data.movement_legs]
-  )
-  const accountById = useMemo(
-    () => new Map(accounts.map((a) => [a.id, a])),
-    [accounts]
-  )
-  const methodById = useMemo(
-    () => new Map(paymentMethods.map((m) => [m.id, m])),
-    [paymentMethods]
-  )
+  const debtStates = derived.debtStates
+  const accountBalances = derived.balances
+  const legsByMovement = derived.legsByMovement
+  const accountById = derived.accountById
+  const methodById = derived.methodById
 
   const activeAccounts = useMemo(
     () => sortAccountsForDisplay(accounts.filter((a) => !a.archived_at)),
@@ -1333,6 +1322,7 @@ export default function Debts({
               key={payDebt.id}
               mode={payDebt.direction === 'receivable' ? 'debt_collection' : 'debt_payment'}
               data={data}
+              derived={derived}
               rate={rate}
               bcvRate={bcvRate}
               debt={payDebt}

@@ -1,4 +1,4 @@
-import { CheckCircle2, AlertCircle, X } from 'lucide-react'
+import { CheckCircle2, AlertCircle, CloudOff, X } from 'lucide-react'
 
 export default function ToastContainer({ toasts, onDismiss }) {
   if (!toasts.length) return null
@@ -10,18 +10,24 @@ export default function ToastContainer({ toasts, onDismiss }) {
     >
       {toasts.map((t) => {
         const isError = t.type === 'error'
+        const isWarning = t.type === 'warning'
+        const tone = isError
+          ? 'bg-negative text-white'
+          : isWarning
+          ? 'border border-warning/40 bg-warning-soft text-warning'
+          : 'bg-ink text-bg'
         return (
           <div
             key={t.id}
             role="status"
             data-leaving={t.leaving ? 'true' : 'false'}
-            className={`toast-item pointer-events-auto flex w-full max-w-sm items-center justify-between gap-3 rounded-xl px-4 py-3 text-xs font-semibold shadow-xl ${
-              isError ? 'bg-negative text-white' : 'bg-ink text-bg'
-            }`}
+            className={`toast-item pointer-events-auto flex w-full max-w-sm items-center justify-between gap-3 rounded-xl px-4 py-3 text-xs font-semibold shadow-xl ${tone}`}
           >
             <div className="flex items-center gap-2.5">
               {isError ? (
                 <AlertCircle className="h-4 w-4 shrink-0 text-white" />
+              ) : isWarning ? (
+                <CloudOff className="h-4 w-4 shrink-0" />
               ) : (
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-positive" />
               )}

@@ -37,6 +37,7 @@ import {
 
 export default function Savings({
   data,
+  derived,
   rate,
   bcvRate,
   loadingData = false,
@@ -83,13 +84,10 @@ export default function Savings({
     [accounts]
   )
 
-  const goalStates = useMemo(() => getGoalStatesMap(goals, movements, legs), [goals, movements, legs])
-  const legsByMovement = useMemo(() => buildLegsByMovement(legs), [legs])
-  const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts])
-  const methodById = useMemo(
-    () => new Map((data.payment_methods || []).map((m) => [m.id, m])),
-    [data.payment_methods]
-  )
+  const goalStates = derived.goalStates
+  const legsByMovement = derived.legsByMovement
+  const accountById = derived.accountById
+  const methodById = derived.methodById
 
   const moveGoal = moveGoalId ? goals.find((g) => g.id === moveGoalId) : null
   const closeGoal = closeGoalId ? goals.find((g) => g.id === closeGoalId) : null
@@ -930,6 +928,7 @@ export default function Savings({
               key={`${moveGoal.id}:${moveType}`}
               mode={moveType === 'deposit' ? 'savings_deposit' : 'savings_withdrawal'}
               data={data}
+              derived={derived}
               rate={rate}
               bcvRate={bcvRate}
               goal={moveGoal}

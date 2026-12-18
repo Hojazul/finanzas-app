@@ -13,6 +13,45 @@
  *   descendente), igual que `fetchAllData`.
  */
 
+/**
+ * Tablas que cada escritura puede tocar.
+ *
+ * Sirve para que la recarga en segundo plano pida solo lo necesario en vez de
+ * las 7 tablas (~1 s medido). Si una tabla falta en la lista, se deja el valor
+ * optimista aplicado en pantalla hasta la siguiente recarga completa; por eso
+ * el mapa es deliberadamente amplio donde hay dudas.
+ *
+ * `movement`: una RPC de movimiento escribe `movements` + `movement_legs` y,
+ * según el tipo (debt_payment, savings_deposit…), toca `debts` o
+ * `savings_goals`; se incluyen ambas para cubrirlo sin consultar más.
+ * `debt`: `rpc_create_debt` con cuenta genera movimiento y legs.
+ */
+export const AFFECTED_TABLES = {
+  movement: ['movements', 'movement_legs', 'debts', 'savings_goals'],
+  movements: ['movements', 'movement_legs', 'debts', 'savings_goals'],
+  voidMovement: ['movements', 'movement_legs', 'debts', 'savings_goals'],
+  account: ['accounts'],
+  deleteAccount: ['accounts', 'movements', 'movement_legs'],
+  debt: ['debts', 'movements', 'movement_legs'],
+  deleteDebt: ['debts'],
+  goal: ['savings_goals'],
+  closeGoal: ['savings_goals', 'movements', 'movement_legs'],
+  category: ['categories'],
+  deleteCategory: ['categories'],
+  paymentMethod: ['payment_methods'],
+  deletePaymentMethod: ['payment_methods'],
+}
+
+/** Devuelve las tablas a recargar para una o varias escrituras. */
+export function tablesForKinds(kinds = []) {
+  const set = new Set()
+  const list = Array.isArray(kinds) ? kinds : [kinds]
+  for (const kind of list) {
+    for (const table of AFFECTED_TABLES[kind] || []) set.add(table)
+  }
+  return set.size > 0 ? [...set] : null
+}
+
 const byKeyDesc = (a, b, key = 'created_at') => {
   return String(b?.[key] || '').localeCompare(String(a?.[key] || ''))
 }

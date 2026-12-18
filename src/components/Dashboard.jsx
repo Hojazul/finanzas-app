@@ -38,10 +38,6 @@ import {
   sortAccountsForDisplay,
 } from '../lib/ledger/constants'
 import {
-  getAccountBalanceMap,
-  getAccountMovementCountMap,
-  getGoalStatesMap,
-  getDebtStatesMap,
   getPeriodSummary,
   getLiquidityUSDT,
   getSavingsUSDT,
@@ -50,6 +46,7 @@ import {
 
 export default function Dashboard({
   data,
+  derived,
   rate,
   bcvRate,
   displayCurrency = 'USDT',
@@ -94,24 +91,14 @@ export default function Dashboard({
 
   const accounts = data.accounts || []
   const movements = data.movements || []
-  const legs = data.movement_legs || []
 
-  const balances = useMemo(
-    () => getAccountBalanceMap(accounts, movements, legs),
-    [accounts, movements, legs]
-  )
-  const movementCounts = useMemo(() => getAccountMovementCountMap(legs), [legs])
-  const goalStates = useMemo(
-    () => getGoalStatesMap(data.savings_goals || [], movements, legs),
-    [data.savings_goals, movements, legs]
-  )
-  const debtStates = useMemo(
-    () => getDebtStatesMap(data.debts || [], movements),
-    [data.debts, movements]
-  )
+  const balances = derived.balances
+  const movementCounts = derived.movementCounts
+  const goalStates = derived.goalStates
+  const debtStates = derived.debtStates
   const periodSummary = useMemo(
-    () => getPeriodSummary(movements, data.categories || [], period, todayISO()),
-    [movements, data.categories, period]
+    () => getPeriodSummary(movements, data.categories || [], period, derived.today),
+    [movements, data.categories, period, derived.today]
   )
 
   const totalAccountsUSDT = useMemo(

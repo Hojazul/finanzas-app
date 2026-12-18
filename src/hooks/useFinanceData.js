@@ -3,12 +3,17 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase'
 import * as api from '../lib/dataService'
 import { loadLocalData } from '../lib/ledger/localEngine'
 import { MOVEMENT_TYPE_LABELS } from '../lib/ledger/constants'
-import { applyActionResult } from '../lib/optimistic'
+import { applyActionResult, tablesForKinds } from '../lib/optimistic'
+import { isTransientError, withRetry } from '../lib/retry'
+import { canQueueOffline, createPendingWrites } from '../lib/pendingWrites'
 import { now, recordSample } from '../lib/perf'
 
 // La recarga en segundo plano se agrupa: guardar varios movimientos seguidos
 // hace una sola recarga completa, no una por operación.
 const BACKGROUND_RELOAD_MS = 700
+// Reintentos de escritura ante fallos transitorios (red, 5xx). Los errores de
+// validación o permisos no se reintentan: se avisan de inmediato.
+const WRITE_RETRY = { attempts: 3, base: 400, max: 4000 }
 const MOVEMENT_SUCCESS = {
   income: 'Ingreso guardado',
   expense: 'Gasto guardado',
@@ -34,6 +39,16 @@ export function useFinanceData() {
   const [lastLoadMs, setLastLoadMs] = useState(null)
   const userRef = useRef(null)
   const sessionResolvedRef = useRef(!isSupabaseConfigured)
+
+  // Cola de escrituras pendientes (Fase 5). Vive en el hook y se refleja en
+  // estado solo para el indicador de la barra; el detalle está en localStorage.
+  const pendingRef = useRef(null)
+  if (pendingRef.current === null) {
+    const storage = typeof window !== 'undefined' ? window.localStorage : null
+    pendingRef.current = createPendingWrites(storage)
+  }
+  const [pendingCount, setPendingCount] = useState(() => pendingRef.current.size())
+  const flushTimerRef = useRef(null)
 
   useEffect(() => {
     userRef.current = user
@@ -85,29 +100,127 @@ export function useFinanceData() {
   // Recarga silenciosa: no toca `loadingData`, así guardar no muestra el
   // indicador de carga ni bloquea el modal. Si falla, se avisa pero el estado
   // optimista ya aplicado sigue en pantalla hasta el próximo intento.
-  const reloadInBackground = useCallback(async () => {
-    const started = now()
-    try {
-      const loaded = await api.fetchAllData(userRef.current)
-      setData(loaded)
-      setDataReady(true)
-      setLastLoadMs(now() - started)
-      recordSample('data.refetch', now() - started)
-    } catch (err) {
-      console.error(err)
-      addToast(err.message || 'No se pudo sincronizar; recarga para ver el estado final', 'error')
-    }
-  }, [addToast])
+  //
+  // Si la escritura tiene tablas conocidas, solo se piden esas. Así la recarga
+  // de fondo baja de 7 tablas a 1–2 para el caso común (categoría, método).
+  const reloadInBackground = useCallback(
+    async (tables = null) => {
+      const started = now()
+      try {
+        const loaded = await api.fetchTables(userRef.current, tables || undefined)
+        setData((prev) => ({ ...prev, ...loaded }))
+        setDataReady(true)
+        setLastLoadMs(now() - started)
+        // Se separa la métrica para comparar contra la línea base de 7 tablas.
+        recordSample(
+          tables ? 'data.refetch.partial' : 'data.refetch',
+          now() - started
+        )
+      } catch (err) {
+        console.error(err)
+        addToast(err.message || 'No se pudo sincronizar; recarga para ver el estado final', 'error')
+      }
+    },
+    [addToast]
+  )
 
-  // Varias escrituras seguidas comparten una sola recarga completa.
+  // Varias escrituras seguidas comparten una sola recarga: se acumulan las
+  // tablas que cada una necesita y se unifican en el primer disparo.
   const backgroundTimerRef = useRef(null)
-  const scheduleBackgroundReload = useCallback(() => {
-    if (backgroundTimerRef.current) return
-    backgroundTimerRef.current = window.setTimeout(() => {
-      backgroundTimerRef.current = null
-      reloadInBackground()
-    }, BACKGROUND_RELOAD_MS)
-  }, [reloadInBackground])
+  const pendingTablesRef = useRef(null)
+  const scheduleBackgroundReload = useCallback(
+    (tables = null) => {
+      if (tables === null) {
+        // Sin tablas conocidas: se pide todo y se cancela cualquier parcial.
+        pendingTablesRef.current = undefined
+      } else if (pendingTablesRef.current !== undefined) {
+        const merged = new Set([...(pendingTablesRef.current || []), ...tables])
+        pendingTablesRef.current = [...merged]
+      }
+      if (backgroundTimerRef.current) return
+      backgroundTimerRef.current = window.setTimeout(() => {
+        backgroundTimerRef.current = null
+        const pending = pendingTablesRef.current
+        pendingTablesRef.current = null
+        reloadInBackground(pending ?? null)
+      }, BACKGROUND_RELOAD_MS)
+    },
+    [reloadInBackground]
+  )
+
+  const syncPendingCount = useCallback(() => {
+    setPendingCount(pendingRef.current.size())
+  }, [])
+
+  /**
+   * Vuelca la cola pendiente en orden. Si una escritura falla por red, se deja
+   * la cola como está y se reintenta en el siguiente intento; si falla por
+   * validación, esa entrada se descarta y se avisa (reintentarla no arregla).
+   */
+  const flushPending = useCallback(async () => {
+    const queue = pendingRef.current
+    if (!queue || queue.size() === 0) return { ok: true, sent: 0, failed: 0 }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { ok: false, sent: 0, failed: 0, offline: true }
+    }
+
+    let sent = 0
+    let failed = 0
+    const tables = new Set()
+    for (const entry of queue.all()) {
+      try {
+        const result = await withRetry(entry.run, { ...WRITE_RETRY, attempts: 1 })
+        if (entry.kind) {
+          setData((prev) => applyActionResult(prev, entry.kind, result, entry.payload))
+          for (const table of tablesForKinds(entry.kind) || []) tables.add(table)
+        }
+        queue.remove(entry.id)
+        sent += 1
+      } catch (err) {
+        if (isTransientError(err)) {
+          // Sigue sin red: no se descarta nada.
+          break
+        }
+        queue.remove(entry.id)
+        failed += 1
+        addToast(
+          `${entry.label || 'Guardado pendiente'} no se pudo sincronizar: ${err?.message || 'error'}`,
+          'error'
+        )
+      }
+    }
+    syncPendingCount()
+    if (sent > 0) {
+      setLastSavedAt(new Date().toISOString())
+      scheduleBackgroundReload(tables.size > 0 ? [...tables] : null)
+      addToast(
+        sent === 1
+          ? 'Guardado pendiente sincronizado'
+          : `${sent} guardados pendientes sincronizados`
+      )
+    }
+    return { ok: failed === 0, sent, failed }
+  }, [addToast, scheduleBackgroundReload, syncPendingCount])
+
+  // Al recuperar la red (o al arrancar si quedó algo de la sesión anterior) se
+  // intenta vaciar la cola. Un pequeño retardo deja que la conexión se estabilice.
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    if (pendingRef.current.size() > 0) {
+      flushTimerRef.current = window.setTimeout(() => flushPending(), 1500)
+    }
+    const onOnline = () => {
+      flushPending()
+    }
+    window.addEventListener('online', onOnline)
+    return () => {
+      window.removeEventListener('online', onOnline)
+      if (flushTimerRef.current) {
+        window.clearTimeout(flushTimerRef.current)
+        flushTimerRef.current = null
+      }
+    }
+  }, [flushPending])
 
   useEffect(
     () => () => {
@@ -158,17 +271,22 @@ export function useFinanceData() {
    * pinta al instante (`applyActionResult`) y la recarga de las 7 tablas pasa
    * a segundo plano. Medido antes: cerrar el modal costaba ~215 ms por esperar
    * ese refetch de ~1 s.
+   *
+   * Fase 5: los fallos transitorios se reintentan con backoff. Si aun así no
+   * hay red, las operaciones que pueden encolarse (crear cuenta/movimiento/
+   * deuda/apartado/categoría/método) quedan en la cola offline en vez de
+   * perderse.
    */
   const run = useCallback(async (fn, successMessage, options = {}) => {
-    const { kind, payload } = options
+    const { kind, payload, action, label } = options
+    const writeStarted = now()
     try {
-      const writeStarted = now()
-      const result = await fn()
+      const result = await withRetry(fn, WRITE_RETRY)
       recordSample('save.write', now() - writeStarted)
 
       if (kind) {
         setData((prev) => applyActionResult(prev, kind, result, payload))
-        scheduleBackgroundReload()
+        scheduleBackgroundReload(tablesForKinds(kind))
       } else {
         // Sin resultado aplicable se mantiene la garantía de consistencia.
         await reloadData(userRef.current)
@@ -179,11 +297,31 @@ export function useFinanceData() {
       recordSample('save.total', now() - writeStarted)
       return { ok: true, data: result }
     } catch (err) {
+      // Sin red y con una operación que se puede reintentar luego: se encola.
+      if (isTransientError(err) && canQueueOffline(action)) {
+        pendingRef.current.enqueue({
+          action,
+          run: fn,
+          payload,
+          kind,
+          label: label || successMessage || 'Movimiento',
+        })
+        syncPendingCount()
+        addToast('Sin conexión: quedó guardado y se enviará al recuperar la red', 'warning')
+        recordSample('save.total', now() - writeStarted)
+        return { ok: true, queued: true }
+      }
+
       const message = err?.message || 'Ocurrió un error inesperado'
       addToast(message, 'error')
       return { ok: false, error: message }
     }
-  }, [addToast, reloadData, scheduleBackgroundReload])
+  }, [
+    addToast,
+    reloadData,
+    scheduleBackgroundReload,
+    syncPendingCount,
+  ])
 
   // Guarda varios movimientos en orden y reporta cuáles fallaron. Es parcial:
   // un fallo de saldo en una tarjeta no descarta las demás.
@@ -195,22 +333,43 @@ export function useFinanceData() {
     for (let i = 0; i < list.length; i += 1) {
       const payload = list[i]
       try {
-        const result = await api.createMovement(payload, userRef.current)
+        const result = await withRetry(
+          () => api.createMovement(payload, userRef.current),
+          WRITE_RETRY
+        )
         saved.push({ index: i, result })
         setData((prev) => applyActionResult(prev, 'movement', result, payload))
       } catch (err) {
-        failed.push({ index: i, error: err?.message || 'No se pudo guardar' })
+        // Sin red, el lote se apoya en la cola: no se pierde ninguno.
+        if (isTransientError(err) && canQueueOffline('addMovement')) {
+          pendingRef.current.enqueue({
+            action: 'addMovement',
+            run: () => api.createMovement(payload, userRef.current),
+            payload,
+            kind: 'movement',
+            label: 'Movimiento pendiente',
+          })
+          saved.push({ index: i, queued: true })
+        } else {
+          failed.push({ index: i, error: err?.message || 'No se pudo guardar' })
+        }
       }
     }
+    if (pendingRef.current.size() > 0) syncPendingCount()
     recordSample('save.write', now() - batchStarted)
     if (saved.length > 0) {
-      scheduleBackgroundReload()
+      scheduleBackgroundReload(tablesForKinds('movements'))
       setLastSavedAt(new Date().toISOString())
     }
     recordSample('save.total', now() - batchStarted)
+    const queued = saved.filter((item) => item.queued).length
     if (failed.length === 0 && saved.length > 0) {
       addToast(
-        saved.length === 1 ? 'Movimiento guardado' : `${saved.length} movimientos guardados`
+        queued > 0
+          ? `${queued} sin conexión: se enviarán al recuperar la red`
+          : saved.length === 1
+          ? 'Movimiento guardado'
+          : `${saved.length} movimientos guardados`
       )
     } else if (saved.length > 0) {
       addToast(
@@ -221,7 +380,7 @@ export function useFinanceData() {
       addToast(failed[0].error, 'error')
     }
     return { ok: failed.length === 0, saved, failed }
-  }, [addToast, scheduleBackgroundReload])
+  }, [addToast, scheduleBackgroundReload, syncPendingCount])
 
   const actions = {
     addAccount: (payload) =>
@@ -242,7 +401,12 @@ export function useFinanceData() {
       run(
         () => api.createMovement(payload, userRef.current),
         MOVEMENT_SUCCESS[payload?.type] || MOVEMENT_TYPE_LABELS[payload?.type] || 'Movimiento registrado',
-        { kind: 'movement', payload }
+        {
+          kind: 'movement',
+          payload,
+          action: 'addMovement',
+          label: `Movimiento ${payload?.note || payload?.type || ''}`.trim(),
+        }
       ),
     addMovements,
     voidMovement: (movementId, reason) =>
@@ -255,7 +419,12 @@ export function useFinanceData() {
       run(
         () => api.createDebt(payload, userRef.current),
         payload?.direction === 'receivable' ? 'Préstamo registrado' : 'Deuda registrada',
-        { kind: 'debt', payload }
+        {
+          kind: 'debt',
+          payload,
+          action: 'addDebt',
+          label: `Deuda ${payload?.creditor || ''}`.trim(),
+        }
       ),
     updateDebt: (payload) =>
       run(() => api.updateDebt(payload, userRef.current), 'Deuda actualizada', {
@@ -272,6 +441,8 @@ export function useFinanceData() {
       run(() => api.createSavingsGoal(payload, userRef.current), 'Apartado creado', {
         kind: 'goal',
         payload,
+        action: 'addGoal',
+        label: `Apartado ${payload?.name || ''}`.trim(),
       }),
     updateGoal: (payload) =>
       run(() => api.updateSavingsGoal(payload, userRef.current), 'Apartado actualizado', {
@@ -328,6 +499,8 @@ export function useFinanceData() {
     toasts,
     lastSavedAt,
     lastLoadMs,
+    pendingWrites: pendingCount,
+    flushPending,
     addToast,
     dismissToast,
     reloadData,

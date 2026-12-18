@@ -1,6 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Calculator, Loader2, Tag, X } from 'lucide-react'
-import AmountInput from './AmountInput'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AccountSelect, AmountAndMethod, CalculatorPanel } from './movement-form/fields'
+import {
+  CategoryBlock,
+  DraftPreview,
+  FeeAndDate,
+  NoteBlock,
+  RatesBlock,
+  SubmitActions,
+} from './movement-form/sections'
 import {
   formatCurrency,
   parseAmount,
@@ -19,7 +26,6 @@ import {
 } from '../lib/fees'
 import {
   CURRENCY_LABELS,
-  CURRENCY_OPTIONS,
   MOVEMENT_TYPE_LABELS,
   sortAccountsForDisplay,
   uid,
@@ -86,6 +92,7 @@ function pickDefaultMethodId(methods, mode) {
 export default function MovementForm({
   mode,
   data,
+  derived = null,
   rate,
   bcvRate,
   debt = null,
@@ -386,23 +393,27 @@ export default function MovementForm({
   // `balances` se usa en el selector de cuentas de todos los modos, pero los
   // estados de metas y deudas solo se calculan para el modo que los necesita:
   // abrir el formulario no debe recorrer movimientos tres veces.
+  // Si la sección pasa su índice derivado, se reutiliza; si no, se calcula.
   const balances = useMemo(
-    () => getAccountBalanceMap(data.accounts || [], data.movements || [], data.movement_legs || []),
-    [data.accounts, data.movements, data.movement_legs]
+    () =>
+      derived?.balances ||
+      getAccountBalanceMap(data.accounts || [], data.movements || [], data.movement_legs || []),
+    [derived, data.accounts, data.movements, data.movement_legs]
   )
   const goalStates = useMemo(
     () =>
       isSavingsMode
-        ? getGoalStatesMap(data.savings_goals || [], data.movements || [], data.movement_legs || [])
+        ? derived?.goalStates ||
+          getGoalStatesMap(data.savings_goals || [], data.movements || [], data.movement_legs || [])
         : new Map(),
-    [isSavingsMode, data.savings_goals, data.movements, data.movement_legs]
+    [derived, isSavingsMode, data.savings_goals, data.movements, data.movement_legs]
   )
   const debtStates = useMemo(
     () =>
       isDebtMode
-        ? getDebtStatesMap(data.debts || [], data.movements || [])
+        ? derived?.debtStates || getDebtStatesMap(data.debts || [], data.movements || [])
         : new Map(),
-    [isDebtMode, data.debts, data.movements]
+    [derived, isDebtMode, data.debts, data.movements]
   )
 
   const remainingDebt = debt
@@ -888,6 +899,76 @@ export default function MovementForm({
     }
   }
 
+  // Callbacks estables: los bloques memoizados reciben funciones que no
+  // cambian entre renders, así escribir una nota no re-renderiza la calculadora
+  // ni el selector de categorías. Se guardan en refs y se exponen con
+  // `useCallback([])`, porque solo leen estado/props actuales.
+  const actionsRef = useRef({})
+  actionsRef.current = {
+    handleAccountChange,
+    handleMethodChange,
+    changeFee,
+    openCalculator,
+    applyCalculator,
+    handlePayAll,
+    handleCreateCategory,
+    setError,
+  }
+
+  const onChangeAccount = useCallback((e) => {
+    actionsRef.current.handleAccountChange(e.target.value)
+  }, [])
+  const onChangeMethod = useCallback((e) => {
+    actionsRef.current.handleMethodChange(e.target.value)
+  }, [])
+  const onFeeChange = useCallback((e) => {
+    actionsRef.current.changeFee(e.target.value)
+  }, [])
+  const onToggleCalculator = useCallback(() => {
+    actionsRef.current.openCalculator()
+  }, [])
+  const onApplyCalculator = useCallback(() => {
+    actionsRef.current.applyCalculator()
+  }, [])
+  const onPayAll = useCallback(() => {
+    actionsRef.current.handlePayAll()
+  }, [])
+  const onCreateCategory = useCallback((e) => {
+    actionsRef.current.handleCreateCategory(e)
+  }, [])
+  const onTargetAccountChange = useCallback((e) => {
+    setTargetAccountId(e.target.value)
+    setError('')
+  }, [])
+  const onAmountChange = useCallback((e) => {
+    setAmount(e.target.value)
+    setError('')
+  }, [])
+  const onCalcCurrencyChange = useCallback((e) => setCalcCurrency(e.target.value), [])
+  const onCalcAmountChange = useCallback((e) => setCalcAmount(e.target.value), [])
+  const onCloseCalculator = useCallback(() => setCalcOpen(false), [])
+  const onRateChange = useCallback((e) => {
+    setRateInput(e.target.value)
+    setError('')
+  }, [])
+  const onBcvChange = useCallback((e) => {
+    setBcvInput(e.target.value)
+    setError('')
+  }, [])
+  const onDateChange = useCallback((e) => setDate(e.target.value), [])
+  const onCategoryChange = useCallback((e) => setCategoryId(e.target.value), [])
+  const onToggleNewCategory = useCallback(() => {
+    setShowNewCat((v) => !v)
+    setNewCatName('')
+    setError('')
+  }, [])
+  const onCancelNewCategory = useCallback(() => {
+    setShowNewCat(false)
+    setNewCatName('')
+    setError('')
+  }, [])
+  const onNoteChange = useCallback((e) => setNote(e.target.value), [])
+
   if (activeAccounts.length === 0) {
     return (
       <div className="space-y-4">
@@ -937,197 +1018,59 @@ export default function MovementForm({
       }}
       className="space-y-3.5"
     >
-      <div>
-        <label className="mb-1 block text-xs font-medium text-ink-muted">
-          {ACCOUNT_LABELS[mode] || 'Cuenta'}
-        </label>
-        <select
-          value={accountId}
-          onChange={(e) => handleAccountChange(e.target.value)}
-          className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
-        >
-          {accountOptions.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name} · {formatCurrency(balances.get(a.id) || 0, a.currency)}
-            </option>
-          ))}
-        </select>
-      </div>
+      <AccountSelect
+        label={ACCOUNT_LABELS[mode] || 'Cuenta'}
+        value={accountId}
+        options={accountOptions}
+        balances={balances}
+        onChange={onChangeAccount}
+      />
 
       {(mode === 'transfer' || mode === 'exchange') && (
-        <div>
-          <label className="mb-1 block text-xs font-medium text-ink-muted">
-            Cuenta destino
-          </label>
-          <select
-            value={targetAccountId}
-            onChange={(e) => {
-              setTargetAccountId(e.target.value)
-              setError('')
-            }}
-            className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
-          >
-            {targetOptions.length === 0 && (
-              <option value="">
-                {mode === 'exchange'
-                  ? `Sin cuentas en moneda distinta a ${accountCurrency}`
-                  : `Sin otra cuenta en ${accountCurrency}`}
-              </option>
-            )}
-            {targetOptions.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name} · {formatCurrency(balances.get(a.id) || 0, a.currency)}
-              </option>
-            ))}
-          </select>
-        </div>
+        <AccountSelect
+          label="Cuenta destino"
+          value={targetAccountId}
+          options={targetOptions}
+          balances={balances}
+          emptyLabel={
+            mode === 'exchange'
+              ? `Sin cuentas en moneda distinta a ${accountCurrency}`
+              : `Sin otra cuenta en ${accountCurrency}`
+          }
+          onChange={onTargetAccountChange}
+        />
       )}
 
-      <div className={`grid gap-2.5 ${usesPaymentMethod ? 'grid-cols-2' : 'grid-cols-1'}`}>
-        <div className="min-w-0">
-          <div className="mb-1 flex items-center justify-between gap-2">
-            <label className="text-xs font-medium text-ink-muted">
-              Monto ({CURRENCY_LABELS[amountCurrency]})
-            </label>
-            {showCalculator && (
-              <button
-                type="button"
-                onClick={openCalculator}
-                aria-label="Calcular desde otra moneda"
-                aria-expanded={calcOpen}
-                title="Calcular desde otra moneda"
-                className={`inline-flex h-6 w-6 items-center justify-center rounded-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                  calcOpen
-                    ? 'bg-accent-soft text-accent'
-                    : 'text-ink-subtle hover:bg-surface-subtle hover:text-accent'
-                }`}
-              >
-                <Calculator className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-          <AmountInput
-            required
-            value={amount}
-            onChange={(e) => {
-              setAmount(e.target.value)
-              setError('')
-            }}
-            className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
-          />
-          {amountConversionNote && (
-            <p className="mt-1 text-[11px] text-ink-subtle">
-              Dijiste{' '}
-              <strong className="text-ink">
-                {formatInputNumber(amountConversionNote.value)}{' '}
-                {CURRENCY_LABELS[amountConversionNote.from]}
-              </strong>{' '}
-              ≈ {formatCurrency(parseAmount(amount) || 0, amountCurrency)} al
-              tipo de cambio actual.
-            </p>
-          )}
-        </div>
-        {usesPaymentMethod && (
-          <div className="min-w-0">
-            <label className="mb-1 block text-xs font-medium text-ink-muted">
-              Método de pago
-            </label>
-            <select
-              value={methodId}
-              onChange={(e) => handleMethodChange(e.target.value)}
-              className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
-            >
-              {methodsForAccount.length === 0 && <option value="">Sin métodos</option>}
-              {methodsForAccount.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-      </div>
+      <AmountAndMethod
+        usesPaymentMethod={usesPaymentMethod}
+        amountCurrency={amountCurrency}
+        amount={amount}
+        onAmountChange={onAmountChange}
+        showCalculator={showCalculator}
+        calcOpen={calcOpen}
+        onToggleCalculator={onToggleCalculator}
+        amountConversionNote={amountConversionNote}
+        methods={methodsForAccount}
+        methodId={methodId}
+        onMethodChange={onChangeMethod}
+      />
 
       {showCalculator && calcOpen && (
-        <div className="space-y-2.5 rounded-xl border border-border bg-surface-subtle/60 p-3">
-          <div className="flex items-center justify-between gap-2">
-            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
-              <Calculator className="h-3.5 w-3.5 text-accent" />
-              Calculadora
-            </p>
-            <button
-              type="button"
-              onClick={() => setCalcOpen(false)}
-              className="text-[11px] font-medium text-ink-subtle hover:text-ink"
-            >
-              Cerrar
-            </button>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="min-w-0">
-              <label className="mb-1 block text-[11px] font-medium text-ink-muted">
-                Cantidad en {CURRENCY_LABELS[calcCurrency]}
-              </label>
-              <AmountInput
-                value={calcAmount}
-                onChange={(e) => setCalcAmount(e.target.value)}
-                className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
-              />
-            </div>
-            <div className="min-w-0">
-              <label className="mb-1 block text-[11px] font-medium text-ink-muted">
-                Desde moneda
-              </label>
-              <select
-                value={calcCurrency}
-                onChange={(e) => setCalcCurrency(e.target.value)}
-                className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
-              >
-                {CURRENCY_OPTIONS.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <p className="rounded-lg bg-surface px-2.5 py-2 text-xs text-ink">
-            {calcValid ? (
-              <>
-                {formatCurrency(calcParsed, calcCurrency)} ={' '}
-                <strong className="tabular-nums">
-                  {formatCurrency(calcConverted, amountCurrency)}
-                </strong>
-              </>
-            ) : (
-              <span className="text-ink-subtle">
-                Escribe una cantidad para convertir a {CURRENCY_LABELS[amountCurrency]}.
-              </span>
-            )}
-          </p>
-          <p className="text-[10px] text-ink-subtle">
-            Usa las tasas actuales: Bs./USDT {formatCurrency(effectiveRate, 'VES').replace('Bs. ', '')} ·
-            BCV {formatCurrency(effectiveBcv, 'VES').replace('Bs. ', '')}. Al aplicar solo completa el
-            monto; puedes editarlo después.
-          </p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={!calcValid}
-              onClick={applyCalculator}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Aplicar monto
-            </button>
-            <button
-              type="button"
-              onClick={() => setCalcOpen(false)}
-              className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-ink-muted hover:text-ink"
-            >
-              Cancelar
-            </button>
-          </div>
-        </div>
+        <CalculatorPanel
+          calcOpen={calcOpen}
+          calcCurrency={calcCurrency}
+          calcAmount={calcAmount}
+          onCalcCurrencyChange={onCalcCurrencyChange}
+          onCalcAmountChange={onCalcAmountChange}
+          onClose={onCloseCalculator}
+          onApply={onApplyCalculator}
+          calcValid={calcValid}
+          calcParsed={calcParsed}
+          calcConverted={calcConverted}
+          amountCurrency={amountCurrency}
+          effectiveRate={effectiveRate}
+          effectiveBcv={effectiveBcv}
+        />
       )}
 
       {(mode === 'debt_payment' || mode === 'debt_collection') && (
@@ -1137,7 +1080,7 @@ export default function MovementForm({
           </span>
           <button
             type="button"
-            onClick={handlePayAll}
+            onClick={onPayAll}
             className="rounded-lg border border-border bg-surface-subtle px-2.5 py-1 text-[11px] font-medium text-ink hover:border-border-strong"
           >
             {mode === 'debt_payment' ? 'Pagar todo' : 'Cobrar todo'}
@@ -1145,142 +1088,38 @@ export default function MovementForm({
         </div>
       )}
 
-      {conversionPair.needsParallel && (
-        <div>
-          <label className="mb-1 block text-xs font-medium text-ink-muted">
-            Tasa aplicada (Bs./USDT)
-          </label>
-          <AmountInput
-            value={rateInput}
-            onChange={(e) => {
-              setRateInput(e.target.value)
-              setError('')
-            }}
-            className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm font-mono tabular-nums text-ink outline-none focus:border-accent"
-          />
-        </div>
-      )}
+      <RatesBlock
+        needsParallel={conversionPair.needsParallel}
+        needsBcv={conversionPair.needsBcv}
+        rateInput={rateInput}
+        bcvInput={bcvInput}
+        onRateChange={onRateChange}
+        onBcvChange={onBcvChange}
+      />
 
-      {conversionPair.needsBcv && (
-        <div>
-          <label className="mb-1 block text-xs font-medium text-ink-muted">
-            Tasa BCV (Bs./$ BCV)
-          </label>
-          <AmountInput
-            value={bcvInput}
-            onChange={(e) => {
-              setBcvInput(e.target.value)
-              setError('')
-            }}
-            className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm font-mono tabular-nums text-ink outline-none focus:border-accent"
-          />
-        </div>
-      )}
-
-      {conversionPair.needsParallel && conversionPair.needsBcv && (
-        <p className="text-[11px] text-ink-subtle">
-          Se usan ambas tasas para convertir entre USDT y $ BCV vía bolívares.
-        </p>
-      )}
-
-      <div className={`grid gap-2.5 ${mode === 'income' ? 'grid-cols-1' : 'grid-cols-2'}`}>
-        {mode !== 'income' && (
-          <div className="min-w-0">
-            <label className="mb-1 block text-xs font-medium text-ink-muted">
-              {mode === 'transfer'
-                ? 'Comisión (opcional)'
-                : `Comisión (${CURRENCY_LABELS[accountCurrency]})`}
-            </label>
-            <AmountInput
-              value={feeAmount}
-              onChange={(e) => changeFee(e.target.value)}
-              className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm tabular-nums text-ink placeholder:text-ink-subtle outline-none focus:border-accent"
-            />
-          </div>
-        )}
-        <div className="min-w-0">
-          <label className="mb-1 block text-xs font-medium text-ink-muted">
-            Fecha
-          </label>
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm tabular-nums text-ink outline-none focus:border-accent"
-          />
-        </div>
-      </div>
+      <FeeAndDate
+        mode={mode}
+        accountCurrency={accountCurrency}
+        feeAmount={feeAmount}
+        onFeeChange={onFeeChange}
+        date={date}
+        onDateChange={onDateChange}
+      />
 
       {(mode === 'income' || mode === 'expense') && (
-        <div>
-          <div className="mb-1 flex items-center justify-between">
-            <label className="text-xs font-medium text-ink-muted">Categoría</label>
-            {onAddCategory && (
-              <button
-                type="button"
-                onClick={() => {
-                  setShowNewCat((v) => !v)
-                  setNewCatName('')
-                  setError('')
-                }}
-                aria-expanded={showNewCat}
-                className="flex items-center gap-1 text-xs font-medium text-accent hover:underline"
-              >
-                <Tag className="h-3 w-3" /> {showNewCat ? 'Cerrar' : 'Nueva categoría'}
-              </button>
-            )}
-          </div>
-          <select
-            value={categoryId}
-            onChange={(e) => setCategoryId(e.target.value)}
-            className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
-          >
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          {showNewCat && onAddCategory && (
-            <div className="mt-1.5 rounded-xl border border-border bg-surface-subtle p-2">
-              <label
-                htmlFor="new-category-name"
-                className="mb-1 block text-[11px] font-medium text-ink-muted"
-              >
-                Nombre de la categoría
-              </label>
-              <div className="flex gap-1.5">
-                <input
-                  id="new-category-name"
-                  type="text"
-                  value={newCatName}
-                  onChange={(e) => setNewCatName(e.target.value)}
-                  className="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
-                />
-                <button
-                  type="button"
-                  disabled={creatingCat}
-                  onClick={handleCreateCategory}
-                  className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-50"
-                >
-                  {creatingCat ? '...' : 'Crear'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowNewCat(false)
-                    setNewCatName('')
-                    setError('')
-                  }}
-                  aria-label="Cancelar nueva categoría"
-                  className="inline-flex items-center justify-center rounded-lg border border-border bg-surface px-2 py-1.5 text-ink-muted hover:text-ink"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+        <CategoryBlock
+          showNewCat={showNewCat}
+          newCatName={newCatName}
+          creatingCat={creatingCat}
+          categories={categories}
+          categoryId={categoryId}
+          canAddCategory={Boolean(onAddCategory)}
+          onCategoryChange={onCategoryChange}
+          onToggleNewCategory={onToggleNewCategory}
+          onNewCatNameChange={setNewCatName}
+          onCreateCategory={onCreateCategory}
+          onCancelNewCategory={onCancelNewCategory}
+        />
       )}
 
       {mode === 'savings_withdrawal' && (
@@ -1295,82 +1134,22 @@ export default function MovementForm({
         </label>
       )}
 
-      <div>
-        <label className="mb-1 block text-xs font-medium text-ink-muted">Nota (opcional)</label>
-        <input
-          type="text"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
-        />
-      </div>
+      <NoteBlock note={note} onNoteChange={onNoteChange} />
 
-      {draft.rows.length > 0 && (
-        <div className="space-y-1.5 rounded-xl bg-accent-soft px-3 py-2.5 text-xs text-ink">
-          {draft.rows.map((row, idx) => (
-            <div
-              key={idx}
-              className={`flex items-baseline justify-between gap-3 ${
-                row.emphasis ? 'border-t border-accent/20 pt-1.5' : ''
-              }`}
-            >
-              <span className="shrink-0 text-ink-muted">{row.label}</span>
-              <span
-                className={`text-right tabular-nums ${
-                  row.emphasis ? 'font-semibold text-ink' : 'font-medium text-ink'
-                }`}
-              >
-                {row.value}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
+      <DraftPreview
+        rows={draft.rows}
+        lines={draft.lines}
+        warning={draft.warning}
+        error={error}
+      />
 
-      {draft.lines.length > 0 && (
-        <div className="space-y-1 rounded-xl bg-accent-soft px-3 py-2.5 text-xs text-ink">
-          {draft.lines.map((line, idx) => (
-            <p key={idx}>{line}</p>
-          ))}
-        </div>
-      )}
-
-      {draft.warning && !draft.error && (
-        <p className="rounded-xl bg-warning-soft px-3 py-2 text-[11px] font-medium text-warning">
-          {draft.warning}
-        </p>
-      )}
-
-      {error && (
-        <p className="rounded-xl bg-negative-soft px-3 py-2 text-xs font-medium text-negative">
-          {error}
-        </p>
-      )}
-
-      <div className="flex gap-2 pt-1">
-        {onCancel && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onCancel}
-            className="w-1/3 rounded-xl border border-border bg-surface-subtle py-2.5 text-sm font-medium text-ink hover:border-border-strong disabled:opacity-50"
-          >
-            Cancelar
-          </button>
-        )}
-        <button
-          type="submit"
-          disabled={busy}
-          className={`press inline-flex items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 ${
-            onCancel ? 'w-2/3' : 'w-full'
-          }`}
-        >
-          {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-          {busy
-            ? 'Guardando...'
-            : submitLabel || SUBMIT_LABELS[mode] || `Registrar ${MOVEMENT_TYPE_LABELS[mode] || 'movimiento'}`}
-        </button>
-      </div>
+      <SubmitActions
+        busy={busy}
+        onCancel={onCancel}
+        submitLabel={
+          submitLabel || SUBMIT_LABELS[mode] || `Registrar ${MOVEMENT_TYPE_LABELS[mode] || 'movimiento'}`
+        }
+      />
     </form>
   )
 }

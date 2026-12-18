@@ -32,8 +32,15 @@ import { MOVEMENT_TYPE_LABELS, CURRENCY_LABELS } from '../lib/ledger/constants'
 import { formatInputNumber } from '../lib/formatters'
 import { now, recordSample } from '../lib/perf'
 
+// Referencias estables para el paso de entrada: evitar recalcular estados y
+// crear arrays nuevos en cada render.
+const EMPTY_STATE_MAP = new Map()
+const EMPTY_OPTIONS = []
+const BAR_GAINS = [0.55, 0.85, 1, 0.75, 0.5]
+
 export default function VoiceMovementPanel({
   data,
+  derived = null,
   rate,
   bcvRate,
   actions,
@@ -194,13 +201,12 @@ export default function VoiceMovementPanel({
     frozen: transcribing,
   })
   const browserLevel = useBrowserAudioLevel(!cloudActive && isRecording)
-  const level = cloudActive ? cloud.level : browserLevel.level
-  // En modo navegador no siempre se puede leer el nivel real: si no, se
-  // degrada a barras estáticas, nunca a una onda inventada.
-  const hasRealLevel = cloudActive ? true : browserLevel.available
+  // Fase 4: el nivel se pinta por CSS (`--audio-level`), sin estado de React.
+  // La ref apunta al contenedor de barras del visualizador.
+  const levelHostRef = cloudActive ? cloud.hostRef : browserLevel.hostRef
+  const hasRealLevel = cloudActive ? cloud.levelAvailable : browserLevel.available
 
   // Perfil fijo por barra para que el visualizador se vea orgánico.
-  const BAR_GAINS = [0.55, 0.85, 1, 0.75, 0.5]
 
   const beginRecording = async () => {
     if (isRecording || busyStarting || transcribing) return
@@ -280,32 +286,48 @@ export default function VoiceMovementPanel({
     draft?.type === 'savings_deposit' || draft?.type === 'savings_withdrawal'
 
   // Mismo filtro que el parser: las deudas saldadas y las metas completadas
-  // no se ofrecen para nuevos abonos o aportes.
+  // no se ofrecen para nuevos abonos o aportes. Se reutiliza el índice
+  // compartido cuando la sección lo pasa.
+  //
+  // Fase 4: en el paso de entrada no se calcula nada. Antes el panel recorría
+  // deudas, metas y movimientos al montarse aunque el usuario solo fuera a
+  // escribir. Ahora el estado se deriva únicamente al llegar al borrador.
+  const needsDraftStates = step === 'draft'
   const debtStates = useMemo(
-    () => getDebtStatesMap(data.debts || [], data.movements || []),
-    [data.debts, data.movements]
+    () =>
+      !needsDraftStates
+        ? EMPTY_STATE_MAP
+        : derived?.debtStates || getDebtStatesMap(data.debts || [], data.movements || []),
+    [needsDraftStates, derived, data.debts, data.movements]
   )
   const goalStates = useMemo(
     () =>
-      getGoalStatesMap(
-        data.savings_goals || [],
-        data.movements || [],
-        data.movement_legs || []
-      ),
-    [data.savings_goals, data.movements, data.movement_legs]
+      !needsDraftStates
+        ? EMPTY_STATE_MAP
+        : derived?.goalStates ||
+          getGoalStatesMap(
+            data.savings_goals || [],
+            data.movements || [],
+            data.movement_legs || []
+          ),
+    [needsDraftStates, derived, data.savings_goals, data.movements, data.movement_legs]
   )
 
-  const debtOptions = (data.debts || []).filter(
-    (d) =>
-      !d.archived_at &&
-      (debtStates.get(d.id)?.remaining || 0) > 0.005 &&
-      (draft?.type === 'debt_payment'
-        ? (d.direction || 'payable') === 'payable'
-        : d.direction === 'receivable')
-  )
-  const goalOptions = (data.savings_goals || []).filter(
-    (g) => !g.archived_at && !goalStates.get(g.id)?.completed
-  )
+  const debtOptions = !needsDraftStates
+    ? EMPTY_OPTIONS
+    : (data.debts || []).filter(
+        (d) =>
+          !d.archived_at &&
+          (debtStates.get(d.id)?.remaining || 0) > 0.005 &&
+          (draft?.type === 'debt_payment'
+            ? (d.direction || 'payable') === 'payable'
+            : d.direction === 'receivable')
+      )
+  const goalOptions = !needsDraftStates
+    ? EMPTY_OPTIONS
+    : (data.savings_goals || []).filter(
+        (g) => !g.archived_at && !goalStates.get(g.id)?.completed
+      )
 
   const selectedDebt = debtModes
     ? (data.debts || []).find(
@@ -355,18 +377,16 @@ export default function VoiceMovementPanel({
                   {transcribing || busyStarting ? (
                     <Loader2 className="h-6 w-6 animate-spin" />
                   ) : (
-                    <div className="flex h-8 items-end gap-[3px]">
+                    <div
+                      ref={levelHostRef}
+                      className="flex h-8 items-end gap-[3px]"
+                      data-has-level={hasRealLevel ? 'true' : 'false'}
+                    >
                       {BAR_GAINS.map((gain, i) => (
                         <span
                           key={i}
-                          className="w-[3px] origin-bottom rounded-full bg-accent-ink transition-transform duration-100 ease-linear"
-                          style={{
-                            height: '100%',
-                            transform: `scaleY(${Math.max(
-                              0.15,
-                              hasRealLevel ? level * gain + 0.1 : 0.3
-                            )})`,
-                          }}
+                          className="audio-bar w-[3px] origin-bottom rounded-full bg-accent-ink transition-transform duration-100 ease-linear"
+                          style={{ height: '100%', '--audio-gain': gain }}
                         />
                       ))}
                     </div>
@@ -760,6 +780,7 @@ export default function VoiceMovementPanel({
             key={`${draftKeyRef.current}-${parsed.transcript}-${selectedDebt?.id || ''}-${selectedGoal?.id || ''}`}
             mode={draft.type}
             data={data}
+            derived={derived}
             rate={rate}
             bcvRate={bcvRate}
             debt={selectedDebt}

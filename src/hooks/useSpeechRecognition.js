@@ -21,6 +21,11 @@ function getSpeechCtor() {
 
 const normalize = (value) => String(value || '').replace(/\s+/g, ' ').trim()
 
+// Mínimo entre pintados del texto provisional (Fase 4). El reconocimiento
+// emite resultados parciales varias veces por segundo; pintarlos todos
+// re-renderiza el panel sin que el ojo note diferencia.
+const INTERIM_PAINT_MS = 100
+
 /**
  * Sesión de reconocimiento de voz.
  *
@@ -51,6 +56,7 @@ export function useSpeechRecognition({ lang = SPEECH_RECOGNITION_LANG } = {}) {
   const sessionRef = useRef(0)
   const finalTextRef = useRef('')
   const interimRef = useRef('')
+  const lastInterimPaintRef = useRef(0)
   const langRef = useRef(lang)
   const langIndexRef = useRef(0)
   const startRef = useRef(null)
@@ -188,8 +194,18 @@ export function useSpeechRecognition({ lang = SPEECH_RECOGNITION_LANG } = {}) {
         }
 
         interimRef.current = interimText
-        setTranscript(normalize(finalTextRef.current))
-        setInterim(normalize(interimText))
+        // Fase 4: el texto provisional llega muchas veces por segundo y cada
+        // actualización re-renderiza el panel. Se limita a ~8 cambios/s
+        // (100 ms); el resultado final se pinta siempre al instante.
+        const nowMs =
+          typeof performance !== 'undefined' ? performance.now() : Date.now()
+        const canPaintInterim =
+          sawFinal || nowMs - lastInterimPaintRef.current >= INTERIM_PAINT_MS
+        if (sawFinal) setTranscript(normalize(finalTextRef.current))
+        if (canPaintInterim) {
+          lastInterimPaintRef.current = nowMs
+          setInterim(normalize(interimText))
+        }
         // La principal ya vive en `transcript`; aquí solo las alternativas.
         // Se mantienen hasta el siguiente resultado final: el panel las
         // ofrece como sugerencias solo si la interpretación principal falla.
