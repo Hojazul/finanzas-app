@@ -73,6 +73,9 @@ export default function Dashboard({
   const [deletingAccId, setDeletingAccId] = useState(null)
   const [accountMenuId, setAccountMenuId] = useState(null)
   const accountMenuRef = useRef(null)
+  // Los estados vacíos se animan solo la primera vez en la sesión.
+  const emptyIntroRef = useRef(false)
+  const emptyIntro = !emptyIntroRef.current
 
   const [adjustAccId, setAdjustAccId] = useState(null)
   const [adjustForm, setAdjustForm] = useState({
@@ -123,6 +126,18 @@ export default function Dashboard({
     () => getDebtsSummary(data.debts || [], debtStates, rate, bcvRate),
     [data.debts, debtStates, rate, bcvRate]
   )
+
+  const hasEmptyState =
+    periodSummary.categoryTotals.length === 0 || accounts.length === 0
+
+  // Tras la primera entrada, los estados vacíos dejan de animarse.
+  useEffect(() => {
+    if (!hasEmptyState || emptyIntroRef.current) return undefined
+    const id = window.setTimeout(() => {
+      emptyIntroRef.current = true
+    }, 700)
+    return () => window.clearTimeout(id)
+  }, [hasEmptyState])
 
   const sortedAccounts = sortAccountsForDisplay(accounts)
   const activeAccounts = sortedAccounts.filter((a) => !a.archived_at)
@@ -514,7 +529,11 @@ export default function Dashboard({
             ))}
           </div>
         ) : periodSummary.categoryTotals.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border py-8 text-center text-xs text-ink-subtle">
+          <div
+            className={`rounded-xl border border-dashed border-border py-8 text-center text-xs text-ink-subtle ${
+              emptyIntro ? 'motion-fade-up' : ''
+            }`}
+          >
             No hay gastos registrados en este período.
           </div>
         ) : (
@@ -688,7 +707,13 @@ export default function Dashboard({
             )}
 
             {accounts.length === 0 ? (
-              <p className="py-6 text-center text-xs text-ink-subtle">No hay cuentas registradas.</p>
+              <p
+                className={`py-6 text-center text-xs text-ink-subtle ${
+                  emptyIntro ? 'motion-fade-up' : ''
+                }`}
+              >
+                No hay cuentas registradas.
+              </p>
             ) : (
               <div className="divide-y divide-border">
                 {sortedAccounts.map((acc) => {

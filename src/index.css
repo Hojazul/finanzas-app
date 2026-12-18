@@ -172,6 +172,28 @@ html.dark {
   }
 }
 
+/* Entrada suave para estados vacíos (una sola vez por sesión) */
+.motion-fade-up {
+  animation: motion-fade-up 200ms var(--motion-ease-out) both;
+}
+
+@keyframes motion-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-fade-up {
+    animation: none;
+  }
+}
+
 /* Barras de progreso: solo se anima el ancho (excepción documentada) */
 .progress-fill {
   transition: width 300ms var(--motion-ease-out);
