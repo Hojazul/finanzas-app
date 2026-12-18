@@ -22,6 +22,7 @@ import {
   todayISO,
 } from '../lib/formatters'
 import { useLockBodyScroll } from '../lib/useLockBodyScroll'
+import ModalShell from './ModalShell'
 import { useSwipeActions } from '../hooks/useSwipeActions'
 import {
   CURRENCY_OPTIONS,
@@ -749,13 +750,13 @@ export default function Savings({
 
       {/* Modal crear apartado */}
       {showForm && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="savings-modal-title"
+        <ModalShell
+          open={showForm}
+          onClose={() => setShowForm(false)}
+          labelledBy="savings-modal-title"
+          className="max-h-[92dvh] overflow-hidden sm:max-h-[90vh]"
         >
-          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-xl">
+          <div className="min-h-0 overflow-y-auto px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-1 sm:p-6">
             <div className="mb-4 flex items-center justify-between">
               <h3 id="savings-modal-title" className="text-base font-bold text-ink">
                 Nuevo ahorro o meta
@@ -853,18 +854,18 @@ export default function Savings({
               </div>
             </form>
           </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* Modal aportar / retirar */}
       {moveGoal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="savings-move-title"
+        <ModalShell
+          open={Boolean(moveGoal)}
+          onClose={() => setMoveGoalId(null)}
+          labelledBy="savings-move-title"
+          className="max-h-[92dvh] overflow-hidden sm:max-h-[90vh]"
         >
-          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-xl">
+          <div className="min-h-0 overflow-y-auto px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-1 sm:p-6">
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h3 id="savings-move-title" className="text-base font-bold text-ink">
@@ -902,18 +903,18 @@ export default function Savings({
               }}
             />
           </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* Modal cerrar apartado */}
       {closeGoal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="close-goal-title"
+        <ModalShell
+          open={Boolean(closeGoal)}
+          onClose={() => setCloseGoalId(null)}
+          labelledBy="close-goal-title"
+          className="sm:max-w-sm"
         >
-          <div className="w-full max-w-sm rounded-2xl border border-border bg-surface p-6 shadow-xl">
+          <div className="px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-1 sm:p-6">
             <h3 id="close-goal-title" className="text-base font-bold text-ink">
               {closeCurrent > 0.005 ? 'Cerrar apartado y devolver saldo' : 'Cerrar apartado'}
             </h3>
@@ -997,18 +998,18 @@ export default function Savings({
               </button>
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* Modal anular movimiento de ahorro */}
       {voidTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="void-savings-title"
+        <ModalShell
+          open={Boolean(voidTarget)}
+          onClose={() => setVoidTarget(null)}
+          labelledBy="void-savings-title"
+          className="sm:max-w-sm"
         >
-          <div className="w-full max-w-sm rounded-2xl border border-border bg-surface p-6 shadow-xl">
+          <div className="px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-1 sm:p-6">
             <h3 id="void-savings-title" className="text-base font-bold text-ink">
               Anular movimiento de ahorro
             </h3>
@@ -1065,7 +1066,7 @@ export default function Savings({
               </button>
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
     </div>
   )

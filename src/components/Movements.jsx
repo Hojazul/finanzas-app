@@ -14,6 +14,7 @@ import {
   Pencil,
 } from 'lucide-react'
 import MovementForm from './MovementForm'
+import ModalShell from './ModalShell'
 import VoiceMovementPanel from './VoiceMovementPanel'
 import Money from './Money'
 import { usePreferences } from '../context/PreferencesContext'
@@ -523,9 +524,9 @@ export default function Movements({
                       <button
                         type="button"
                         onClick={() => {
-                          setSwipeOpenId(null)
-                          setVoidTarget(m)
-                          setVoidReason('')
+        setSwipeOpenId(null)
+        setVoidTarget(m)
+        if (!voidTarget || voidTarget.id !== m.id) setVoidReason('')
                         }}
                         tabIndex={swipeOpenId === m.id ? 0 : -1}
                         aria-hidden={swipeOpenId !== m.id}
@@ -781,13 +782,13 @@ export default function Movements({
 
       {/* Modal registrar movimiento */}
       {showForm && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="movement-modal-title"
+        <ModalShell
+          open={showForm}
+          onClose={() => setShowForm(false)}
+          labelledBy="movement-modal-title"
+          className="max-h-[92dvh] overflow-hidden sm:max-h-[90vh]"
         >
-          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-xl">
+          <div className="min-h-0 overflow-y-auto px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-1 sm:p-6">
             <div className="mb-4 flex items-center justify-between">
               <h3 id="movement-modal-title" className="text-base font-bold text-ink">
                 Registrar movimiento
@@ -924,18 +925,18 @@ export default function Movements({
               />
             )}
           </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* Modal anular movimiento */}
       {voidTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="void-modal-title"
+        <ModalShell
+          open={Boolean(voidTarget)}
+          onClose={() => setVoidTarget(null)}
+          labelledBy="void-modal-title"
+          className="sm:max-w-sm"
         >
-          <div className="w-full max-w-sm rounded-2xl border border-border bg-surface p-6 shadow-xl">
+          <div className="px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-1 sm:p-6">
             <h3 id="void-modal-title" className="text-base font-bold text-ink">
               Anular movimiento
             </h3>
@@ -982,7 +983,7 @@ export default function Movements({
               </button>
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
     </div>
   )

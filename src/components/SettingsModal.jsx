@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { useLockBodyScroll } from '../lib/useLockBodyScroll'
+import ModalShell from './ModalShell'
 import { formatNumber, parseAmount } from '../lib/formatters'
 import {
   buildBackupFile,
@@ -142,17 +143,13 @@ export default function SettingsModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="settings-modal-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose()
-      }}
+    <ModalShell
+      open
+      onClose={onClose}
+      labelledBy="settings-modal-title"
+      className="max-h-[92dvh] overflow-hidden sm:max-h-[85vh] sm:max-w-lg"
     >
-      <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-xl sm:max-h-[85vh]">
-        <div className="shrink-0 border-b border-border px-5 pt-5 sm:px-6">
+      <div className="shrink-0 border-b border-border px-5 pt-5 sm:px-6">
           <div className="flex items-start justify-between gap-3 pb-3">
             <div className="min-w-0">
               <h2 id="settings-modal-title" className="text-base font-bold text-ink">
@@ -477,8 +474,7 @@ export default function SettingsModal({
               Compilado {new Date(__APP_BUILT_AT__).toLocaleDateString('es-VE')}
             </p>
           </div>
-        </div>
       </div>
-    </div>
+    </ModalShell>
   )
 }

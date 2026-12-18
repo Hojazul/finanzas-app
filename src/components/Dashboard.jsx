@@ -29,6 +29,7 @@ import {
 import { formatMoney, maskCurrency } from '../lib/privacy'
 import { usePrivacy } from '../context/PrivacyContext'
 import { useLockBodyScroll } from '../lib/useLockBodyScroll'
+import ModalShell from './ModalShell'
 import AmountInput from './AmountInput'
 import Money from './Money'
 import {
@@ -552,18 +553,17 @@ export default function Dashboard({
 
       {/* Modal administrar cuentas */}
       {showManageAccounts && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="manage-accounts-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !deletingAccId && !savingAccId && !adjustAccId) {
+        <ModalShell
+          open={showManageAccounts}
+          onClose={() => {
+            if (!deletingAccId && !savingAccId && !adjustAccId) {
               setShowManageAccounts(false)
             }
           }}
+          labelledBy="manage-accounts-title"
+          className="max-h-[92dvh] overflow-hidden sm:max-h-[85vh]"
         >
-          <div className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-xl">
+          <div className="min-h-0 overflow-y-auto px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-1 sm:p-6">
             <div className="mb-4 flex items-center justify-between gap-2">
               <h3 id="manage-accounts-title" className="text-base font-bold text-ink">
                 Administrar cuentas
@@ -1082,7 +1082,7 @@ export default function Dashboard({
               </div>
             )}
           </div>
-        </div>
+        </ModalShell>
       )}
     </div>
   )

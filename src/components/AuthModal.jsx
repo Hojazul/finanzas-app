@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { X, Cloud } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useLockBodyScroll } from '../lib/useLockBodyScroll'
+import ModalShell from './ModalShell'
 
 export default function AuthModal({ onClose }) {
   useLockBodyScroll(true)
@@ -11,14 +12,6 @@ export default function AuthModal({ onClose }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
-
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -44,13 +37,13 @@ export default function AuthModal({ onClose }) {
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="auth-modal-title"
+    <ModalShell
+      open
+      onClose={onClose}
+      labelledBy="auth-modal-title"
+      zIndexClass="z-[70]"
     >
-      <div className="w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-xl">
+      <div className="px-5 pb-5 pt-2 sm:p-6">
         <div className="mb-5 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent">
@@ -135,6 +128,6 @@ export default function AuthModal({ onClose }) {
           {isRegister ? '¿Ya tienes cuenta? Inicia sesión' : '¿Primera vez? Crea tu cuenta gratis'}
         </button>
       </div>
-    </div>
+    </ModalShell>
   )
 }

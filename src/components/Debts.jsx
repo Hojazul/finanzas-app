@@ -14,6 +14,7 @@ import {
   MoreVertical,
 } from 'lucide-react'
 import MovementForm from './MovementForm'
+import ModalShell from './ModalShell'
 import AmountInput from './AmountInput'
 import Money from './Money'
 import {
@@ -1025,13 +1026,13 @@ export default function Debts({
 
       {/* Modal crear deuda */}
       {showForm && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="debt-modal-title"
+        <ModalShell
+          open={showForm}
+          onClose={() => setShowForm(false)}
+          labelledBy="debt-modal-title"
+          className="max-h-[92dvh] overflow-hidden sm:max-h-[90vh]"
         >
-          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-xl">
+          <div className="min-h-0 overflow-y-auto px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-1 sm:p-6">
             <div className="mb-4 flex items-center justify-between">
               <h3 id="debt-modal-title" className="text-base font-bold text-ink">
                 {isReceivable ? 'Registrar préstamo otorgado' : 'Registrar nueva deuda'}
@@ -1250,18 +1251,18 @@ export default function Debts({
               </div>
             </form>
           </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* Modal abonar / cobrar deuda */}
       {payDebt && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="pay-debt-title"
+        <ModalShell
+          open={Boolean(payDebt)}
+          onClose={() => setPayDebtId(null)}
+          labelledBy="pay-debt-title"
+          className="max-h-[92dvh] overflow-hidden sm:max-h-[90vh]"
         >
-          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-xl">
+          <div className="min-h-0 overflow-y-auto px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-1 sm:p-6">
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h3 id="pay-debt-title" className="text-base font-bold text-ink">
@@ -1299,7 +1300,7 @@ export default function Debts({
               }}
             />
           </div>
-        </div>
+        </ModalShell>
       )}
     </div>
   )

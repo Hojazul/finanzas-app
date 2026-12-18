@@ -149,6 +149,77 @@ html.dark {
   animation: motion-pulse 2s linear infinite;
 }
 
+/* --- Modales: bottom sheet en móvil, ventana centrada en sm+ --------------- */
+.modal-backdrop {
+  opacity: 1;
+  transition: opacity 200ms var(--motion-ease-out);
+}
+
+@starting-style {
+  .modal-backdrop {
+    opacity: 0;
+  }
+}
+
+.modal-backdrop[data-closing='true'] {
+  opacity: 0;
+  transition-duration: 180ms;
+}
+
+.modal-panel {
+  transform: translateY(0);
+  opacity: 1;
+  transition: transform 300ms var(--motion-ease-drawer),
+    opacity 220ms var(--motion-ease-out);
+}
+
+@starting-style {
+  .modal-panel {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+}
+
+.modal-panel[data-closing='true'] {
+  transform: translateY(100%);
+  opacity: 0;
+}
+
+@media (min-width: 640px) {
+  .modal-panel {
+    transition: transform 220ms var(--motion-ease-out),
+      opacity 180ms var(--motion-ease-out);
+  }
+
+  @starting-style {
+    .modal-panel {
+      transform: scale(0.97);
+      opacity: 0;
+    }
+  }
+
+  .modal-panel[data-closing='true'] {
+    transform: scale(0.97);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-panel,
+  .modal-panel[data-closing='true'],
+  .modal-backdrop,
+  .modal-backdrop[data-closing='true'] {
+    transform: none;
+  }
+
+  @starting-style {
+    .modal-panel {
+      transform: none;
+      opacity: 0;
+    }
+  }
+}
+
 /* Reduced motion: apaga desplazamientos y pulsos, conserva opacidad/color */
 @media (prefers-reduced-motion: reduce) {
   *,
