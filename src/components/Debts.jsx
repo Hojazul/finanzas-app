@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clock,
   ChevronDown,
+  ChevronRight,
   Trash2,
   DollarSign,
   Pencil,
@@ -245,6 +246,12 @@ export default function Debts({
     setShowForm(true)
   }
 
+  const openPay = (debt) => {
+    setMenuOpenId(null)
+    setEditingDebtId(null)
+    setPayDebtId(debt.id)
+  }
+
   const startEditDebt = (debt) => {
     setMenuOpenId(null)
     setPayDebtId(null)
@@ -402,14 +409,11 @@ export default function Debts({
           </div>
           <p className="pr-1 text-xs text-ink-subtle">
             {debtSummary.count > 0 ? (
-              <>
-                <Money
-                  amount={debtSummary.totalUSDT}
-                  currency="USDT"
-                  className="font-semibold text-ink"
-                />{' '}
-                por {isReceivable ? 'cobrar' : 'pagar'}
-              </>
+              <Money
+                amount={debtSummary.totalUSDT}
+                currency="USDT"
+                className="font-semibold text-ink"
+              />
             ) : (
               'Sin registros'
             )}
@@ -533,9 +537,17 @@ export default function Debts({
 
                   <div
                     {...swipe.getCardHandlers(debt.id)}
-                    onClick={(e) => swipe.handleCardClick(e, debt.id)}
+                    onClick={(e) =>
+                      swipe.handleCardClick(e, debt.id, () => {
+                        if (!isSettled && !isArchived) openPay(debt)
+                      })
+                    }
                     style={{ transform: `translateX(${swipe.getOffset(debt.id)}px)` }}
                     className={`touch-pan-y bg-surface p-4 sm:p-5 ${
+                      !isSettled && !isArchived && !swipe.isOpen(debt.id)
+                        ? 'cursor-pointer active:bg-surface-subtle/70 sm:cursor-default sm:active:bg-surface'
+                        : ''
+                    } ${
                       swipe.isDragging(debt.id) ? '' : 'transition-transform duration-[250ms] ease-[var(--motion-ease-drawer)]'
                     }`}
                   >
@@ -561,9 +573,6 @@ export default function Debts({
                           <h3 className="min-w-0 break-words text-sm font-semibold leading-snug text-ink sm:text-base">
                             {debt.creditor}
                           </h3>
-                          <span className="shrink-0 rounded-md bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted">
-                            {debt.currency === 'USD_BCV' ? '$ BCV' : debt.currency}
-                          </span>
                           {isArchived && (
                             <span className="shrink-0 rounded-md bg-surface-subtle px-2 py-0.5 text-[10px] font-medium text-ink-muted">
                               Archivada
@@ -614,17 +623,16 @@ export default function Debts({
                           />
                         </div>
                       ) : (
-                        <div className="max-w-[50%] shrink-0 text-right">
-                          <p className="text-[11px] text-ink-subtle">Restante</p>
-                          <p className="break-words text-base font-bold tabular-nums text-ink sm:text-lg">
+                        <div className="flex max-w-[50%] shrink-0 items-center gap-1 text-right">
+                          <p className="min-w-0 break-words text-sm font-bold tabular-nums text-ink sm:text-base">
                             <Money amount={remaining} currency={debt.currency} />
                           </p>
-                          {!isSettled && total - remaining > 0.005 && (
-                            <p className="text-[11px] tabular-nums text-ink-subtle">
-                              de <Money amount={total} currency={debt.currency} />
-                            </p>
-                          )}
-                        </div>
+                          {!isArchived && (
+                            <ChevronRight
+                              className="h-3.5 w-3.5 shrink-0 text-ink-subtle sm:hidden"
+                              aria-hidden="true"
+                            />
+                          )}                        </div>
                       )}
                     </div>
 
@@ -671,12 +679,8 @@ export default function Debts({
                     {!isSettled && !isArchived && (
                       <button
                         type="button"
-                        onClick={() => {
-                          setMenuOpenId(null)
-                          setEditingDebtId(null)
-                          setPayDebtId(debt.id)
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover"
+                        onClick={() => openPay(debt)}
+                        className="hidden items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover sm:inline-flex"
                       >
                         <DollarSign className="h-3.5 w-3.5" />
                         {debtIsReceivable ? 'Registrar cobro' : 'Registrar abono'}
@@ -689,7 +693,7 @@ export default function Debts({
                         onClick={() => setHistoryOpenId(isHistoryOpen ? null : debt.id)}
                         aria-expanded={isHistoryOpen}
                         aria-controls={`historial-${debt.id}`}
-                        className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-medium text-ink-subtle transition hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        className="ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-medium text-ink-subtle transition hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:ml-0"
                       >
                         Historial
                         <ChevronDown
@@ -972,6 +976,7 @@ export default function Debts({
                 {isHistoryOpen && (
                   <div
                     id={`historial-${debt.id}`}
+                    onClick={(e) => e.stopPropagation()}
                     className="mt-3 border-t border-border pt-3"
                   >
                     <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">

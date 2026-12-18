@@ -102,9 +102,19 @@ export default function MovementForm({
     [data.accounts]
   )
   const paymentMethods = data.payment_methods || []
+  const isSavingsMode =
+    mode === 'savings_deposit' || mode === 'savings_withdrawal'
+
+  // En aportes/retiros de ahorro la cuenta debe compartir la moneda del
+  // apartado; de lo contrario el saldo se convierte y se distorsiona.
+  const accountOptions = useMemo(() => {
+    if (!isSavingsMode || !goal?.currency) return activeAccounts
+    const same = activeAccounts.filter((a) => a.currency === goal.currency)
+    return same.length > 0 ? same : activeAccounts
+  }, [activeAccounts, isSavingsMode, goal?.currency])
 
   const resolveDefaultAccount = () => {
-    if (initial.account_id && activeAccounts.some((a) => a.id === initial.account_id)) {
+    if (initial.account_id && accountOptions.some((a) => a.id === initial.account_id)) {
       return initial.account_id
     }
     // Moneda dicha al dictar: se usa como pista para elegir la cuenta.
@@ -112,54 +122,54 @@ export default function MovementForm({
     const hinted = initial.amount_currency || initial.currency || null
     if (hinted) {
       const hintedCurrency = hinted === 'USD_BCV' ? 'VES' : hinted
-      const same = activeAccounts.filter((a) => a.currency === hintedCurrency)
+      const same = accountOptions.filter((a) => a.currency === hintedCurrency)
       if (same.length === 1) return same[0].id
     }
     if (mode === 'income') {
       return (
-        activeAccounts.find((a) => a.currency === 'USDT')?.id ||
-        activeAccounts[0]?.id ||
+        accountOptions.find((a) => a.currency === 'USDT')?.id ||
+        accountOptions[0]?.id ||
         ''
       )
     }
     if (mode === 'expense') {
       return (
-        activeAccounts.find((a) => a.currency === 'VES')?.id ||
-        activeAccounts[0]?.id ||
+        accountOptions.find((a) => a.currency === 'VES')?.id ||
+        accountOptions[0]?.id ||
         ''
       )
     }
     if (mode === 'exchange') {
-      const defaults = getExchangeDefaultAccounts(activeAccounts, 'USDT_VES')
+      const defaults = getExchangeDefaultAccounts(accountOptions, 'USDT_VES')
       if (defaults.originId) return defaults.originId
-      return activeAccounts[0]?.id || ''
+      return accountOptions[0]?.id || ''
     }
-    return activeAccounts[0]?.id || ''
+    return accountOptions[0]?.id || ''
   }
 
   const [accountId, setAccountId] = useState(resolveDefaultAccount)
   const [targetAccountId, setTargetAccountId] = useState(() => {
     const originId =
-      initial.account_id && activeAccounts.some((a) => a.id === initial.account_id)
+      initial.account_id && accountOptions.some((a) => a.id === initial.account_id)
         ? initial.account_id
         : resolveDefaultAccount()
-    const origin = activeAccounts.find((a) => a.id === originId)
-    if (initial.target_account_id && activeAccounts.some((a) => a.id === initial.target_account_id)) {
+    const origin = accountOptions.find((a) => a.id === originId)
+    if (initial.target_account_id && accountOptions.some((a) => a.id === initial.target_account_id)) {
       return initial.target_account_id
     }
     if (mode === 'exchange') {
       const direction = origin?.currency === 'USDT' ? 'USDT_VES' : 'VES_USDT'
-      const defaults = getExchangeDefaultAccounts(activeAccounts, direction)
+      const defaults = getExchangeDefaultAccounts(accountOptions, direction)
       if (defaults.targetId && defaults.targetId !== originId) return defaults.targetId
       return (
-        activeAccounts.find(
+        accountOptions.find(
           (a) => a.id !== originId && a.currency !== origin?.currency
         )?.id || ''
       )
     }
     if (mode === 'transfer' && origin) {
       return (
-        activeAccounts.find((a) => a.id !== originId && a.currency === origin.currency)?.id || ''
+        accountOptions.find((a) => a.id !== originId && a.currency === origin.currency)?.id || ''
       )
     }
     return ''
@@ -172,10 +182,10 @@ export default function MovementForm({
     const rawAmount = Number(initial.amount)
     if (saidCurrency && Number.isFinite(rawAmount) && rawAmount > 0) {
       const accId =
-        initial.account_id && activeAccounts.some((a) => a.id === initial.account_id)
+        initial.account_id && accountOptions.some((a) => a.id === initial.account_id)
           ? initial.account_id
           : null
-      const acc = accId ? activeAccounts.find((a) => a.id === accId) : null
+      const acc = accId ? accountOptions.find((a) => a.id === accId) : null
       const isSavings =
         mode === 'savings_deposit' || mode === 'savings_withdrawal'
       const fieldCurrency = isSavings ? goal?.currency : acc?.currency
@@ -207,8 +217,8 @@ export default function MovementForm({
     formatRateInput(initial.bcv_rate_used || bcvRate || rate || 1)
   )
 
-  const account = activeAccounts.find((a) => a.id === accountId) || null
-  const target = activeAccounts.find((a) => a.id === targetAccountId) || null
+  const account = accountOptions.find((a) => a.id === accountId) || null
+  const target = accountOptions.find((a) => a.id === targetAccountId) || null
   const accountCurrency = account?.currency || 'USDT'
   const exchangeUsesMethod = mode === 'exchange' && accountCurrency === 'VES'
   const usesPaymentMethod =
@@ -371,8 +381,6 @@ export default function MovementForm({
     setFeeAmount(amountToInput(round4(calculated)))
   }, [feeTouched, methodId, feeBase, accountCurrency, paymentMethods, mode])
 
-  const isSavingsMode =
-    mode === 'savings_deposit' || mode === 'savings_withdrawal'
   const isDebtMode = mode === 'debt_payment' || mode === 'debt_collection'
 
   // `balances` se usa en el selector de cuentas de todos los modos, pero los
@@ -731,6 +739,14 @@ export default function MovementForm({
     ? goal?.currency || 'USDT'
     : accountCurrency
 
+  // En USDT no hace falta convertir: se oculta la calculadora para no
+  // añadir ruido al monto.
+  const showCalculator = mode !== 'exchange' && amountCurrency !== 'USDT'
+
+  useEffect(() => {
+    if (!showCalculator && calcOpen) setCalcOpen(false)
+  }, [showCalculator, calcOpen])
+
   // Si el dictado trae una moneda distinta a la de la cuenta, se muestra una
   // referencia ("≈ 30 $ BCV") para que el monto convertido no confunda.
   const saidCurrency = initial.amount_currency || null
@@ -762,6 +778,7 @@ export default function MovementForm({
   }
 
   const openCalculator = () => {
+    if (!showCalculator) return
     if (calcOpen) {
       setCalcOpen(false)
       return
@@ -917,7 +934,7 @@ export default function MovementForm({
           onChange={(e) => handleAccountChange(e.target.value)}
           className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
         >
-          {activeAccounts.map((a) => (
+          {accountOptions.map((a) => (
             <option key={a.id} value={a.id}>
               {a.name} · {formatCurrency(balances.get(a.id) || 0, a.currency)}
             </option>
@@ -960,7 +977,7 @@ export default function MovementForm({
             <label className="text-xs font-medium text-ink-muted">
               Monto ({CURRENCY_LABELS[amountCurrency]})
             </label>
-            {mode !== 'exchange' && (
+            {showCalculator && (
               <button
                 type="button"
                 onClick={openCalculator}
@@ -1020,7 +1037,7 @@ export default function MovementForm({
         </p>
       )}
 
-      {mode !== 'exchange' && calcOpen && (
+      {showCalculator && calcOpen && (
         <div className="space-y-2.5 rounded-xl border border-border bg-surface-subtle/60 p-3">
           <div className="flex items-center justify-between gap-2">
             <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">

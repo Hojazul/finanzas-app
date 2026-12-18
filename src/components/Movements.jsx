@@ -1,8 +1,9 @@
-import { useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Plus,
   Minus,
   ArrowLeftRight,
+  Repeat,
   Download,
   Trash2,
   X,
@@ -39,9 +40,349 @@ const TYPE_GROUPS = [
   { id: 'income', label: 'Ingreso', icon: Plus },
   { id: 'expense', label: 'Gasto', icon: Minus },
   { id: 'exchange', label: 'Cambio', icon: ArrowLeftRight },
+  { id: 'transfer', label: 'Mover', icon: Repeat },
 ]
 
 const SWIPE_ACTION_WIDTH = 76
+
+// Referencia estable: evita crear un array nuevo por fila en cada render.
+const EMPTY_LEGS = []
+
+/**
+ * Fila de la lista de movimientos.
+ *
+ * Está memoizada a propósito: antes cada pulsación en "Registrar" volvía a
+ * renderizar todas las filas visibles en el mismo frame en que el modal
+ * empezaba a montarse, lo que producía el tirón que se sentía al abrirlo.
+ */
+const MovementRow = memo(function MovementRow({
+  m,
+  legs,
+  cat,
+  debt,
+  goal,
+  methodLabel,
+  accountById,
+  goalById,
+  showMethodTag,
+  showCategoryTag,
+  isExpanded,
+  isSwiped,
+  dragOffset,
+  onToggleExpand,
+  onCloseSwipe,
+  onVoid,
+  onTouchStart,
+  onTouchMove,
+  onTouchEnd,
+}) {
+  const accLegs = legs.filter((l) => l.account_id)
+  const goalLegs = legs.filter((l) => l.savings_goal_id)
+  const sign = movementSign(m.type)
+  const voided = m.status === 'voided'
+  const typeLabel = MOVEMENT_TYPE_LABELS[m.type] || m.type
+  const note = String(m.note || '').trim()
+  const title = note || debt?.creditor || goal?.name || cat?.name || typeLabel
+  const showTypeInMeta = title !== typeLabel
+  const accountRoute = accLegs
+    .map((l) => formatAccountLabel(accountById.get(l.account_id)))
+    .join(' → ')
+  const isRoute = m.type === 'transfer' || m.type === 'exchange'
+  const hasMeta =
+    showTypeInMeta || Boolean(accountRoute) || Boolean(goalLegs.length) || Boolean(debt)
+  const visibleMethod = showMethodTag ? methodLabel : ''
+  const visibleCategory = showCategoryTag ? cat : null
+  const hasChips = Boolean(visibleMethod || visibleCategory)
+  const signedAmountClass =
+    sign > 0 ? 'text-positive' : sign < 0 ? 'text-negative' : 'text-ink'
+  const isDragging = dragOffset !== null
+  const swipeOffset = dragOffset ?? (isSwiped ? SWIPE_ACTION_WIDTH : 0)
+
+  return (
+    <div className={voided ? 'opacity-60' : ''}>
+      <div className="relative overflow-hidden sm:overflow-visible">
+        {!voided && (
+          <button
+            type="button"
+            onClick={() => onVoid(m)}
+            tabIndex={isSwiped ? 0 : -1}
+            aria-hidden={!isSwiped}
+            aria-label="Anular movimiento"
+            className="absolute inset-y-0 left-0 flex w-[76px] items-center justify-center gap-1.5 bg-negative text-[11px] font-semibold text-white sm:hidden"
+          >
+            <Trash2 className="h-4 w-4" />
+            Anular
+          </button>
+        )}
+        <div
+          onClick={(e) => {
+            if (e.target.closest('button')) return
+            if (isSwiped) {
+              onCloseSwipe()
+              return
+            }
+            onToggleExpand(m.id)
+          }}
+          onTouchStart={(e) => onTouchStart(e, m.id)}
+          onTouchMove={(e) => onTouchMove(e, m.id)}
+          onTouchEnd={(e) => onTouchEnd(e, m.id)}
+          onTouchCancel={(e) => onTouchEnd(e, m.id)}
+          style={{ transform: `translateX(${swipeOffset}px)` }}
+          className={`relative touch-pan-y bg-surface px-4 py-3.5 sm:px-5 sm:hover:bg-surface-subtle/40 ${
+            isDragging
+              ? ''
+              : 'transition-transform duration-[250ms] ease-[var(--motion-ease-drawer)]'
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            <div
+              className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl sm:h-9 sm:w-9 ${
+                m.type === 'income' ||
+                m.type === 'debt_collection' ||
+                m.type === 'savings_withdrawal'
+                  ? 'bg-positive-soft text-positive'
+                  : m.type === 'transfer' ||
+                    m.type === 'exchange' ||
+                    m.type === 'adjustment_in' ||
+                    m.type === 'adjustment_out'
+                  ? 'bg-accent-soft text-accent'
+                  : 'bg-negative-soft text-negative'
+              }`}
+            >
+              {m.type === 'exchange' || m.type === 'transfer' ? (
+                <ArrowLeftRight className="h-4 w-4" />
+              ) : sign > 0 ? (
+                <Plus className="h-4 w-4" />
+              ) : (
+                <Minus className="h-4 w-4" />
+              )}
+            </div>
+
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                  <p
+                    className={`min-w-0 break-words text-sm font-semibold leading-snug text-ink ${
+                      voided ? 'line-through' : ''
+                    }`}
+                  >
+                    {title}
+                  </p>
+                  {voided && (
+                    <span className="shrink-0 rounded-md bg-negative-soft px-1.5 py-0.5 text-[10px] font-semibold text-negative">
+                      Anulado
+                    </span>
+                  )}
+                  {m.frequency && m.frequency !== 'once' && (
+                    <span className="shrink-0 rounded-md bg-surface-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                      {m.frequency}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 items-start gap-1 sm:gap-2">
+                  <div className="text-right">
+                    <p
+                      className={`whitespace-nowrap text-sm font-semibold tabular-nums ${signedAmountClass}`}
+                    >
+                      <Money
+                        amount={
+                          sign < 0
+                            ? -Math.abs(Number(m.amount) || 0)
+                            : Math.abs(Number(m.amount) || 0)
+                        }
+                        currency={m.currency}
+                        signed={sign !== 0}
+                      />
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onToggleExpand(m.id)}
+                    aria-label="Ver detalle"
+                    title={isExpanded ? 'Ocultar detalle' : 'Ver detalle'}
+                    className="hidden rounded-lg p-1 text-ink-subtle transition hover:bg-surface-subtle hover:text-ink sm:inline-flex"
+                  >
+                    {isExpanded ? (
+                      <ChevronUp className="h-4 w-4" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4" />
+                    )}
+                  </button>
+                  {!voided && (
+                    <button
+                      type="button"
+                      onClick={() => onVoid(m)}
+                      aria-label="Anular movimiento"
+                      title="Anular movimiento"
+                      className="hidden rounded-lg p-1 text-ink-subtle transition hover:bg-negative-soft hover:text-negative sm:inline-flex"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {hasMeta && (
+                <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 break-words text-xs text-ink-subtle">
+                  {showTypeInMeta && <span>{typeLabel}</span>}
+                  {showTypeInMeta && (accountRoute || goalLegs.length > 0 || debt) && (
+                    <span aria-hidden="true">·</span>
+                  )}
+                  {accountRoute && (
+                    <span className={isRoute ? 'font-medium text-ink-muted' : ''}>
+                      {accountRoute}
+                    </span>
+                  )}
+                  {goalLegs.length > 0 && goal && (
+                    <>
+                      {accountRoute && <span aria-hidden="true">·</span>}
+                      <span>{goal.name}</span>
+                    </>
+                  )}
+                  {goalLegs.length > 0 && !goal && (
+                    <>
+                      {accountRoute && <span aria-hidden="true">·</span>}
+                      <span>Apartado</span>
+                    </>
+                  )}
+                  {debt && (
+                    <>
+                      {(accountRoute || goalLegs.length > 0) && (
+                        <span aria-hidden="true">·</span>
+                      )}
+                      <span>
+                        {debt.creditor} (
+                        {debt.direction === 'receivable' ? 'por cobrar' : 'por pagar'})
+                      </span>
+                    </>
+                  )}
+                </p>
+              )}
+
+              {hasChips && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {visibleMethod && (
+                    <span className="rounded-md bg-surface-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                      {visibleMethod}
+                    </span>
+                  )}
+                  {visibleCategory && (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-surface-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: visibleCategory.color || '#667085' }}
+                      />
+                      {visibleCategory.name}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {isExpanded && (
+        <div className="bg-surface px-4 pb-3.5 sm:px-5">
+          <div className="grid gap-1.5 rounded-xl bg-surface-subtle/60 p-3 text-[11px] text-ink-muted sm:grid-cols-2">
+            <p>
+              Tipo:{' '}
+              <strong className="text-ink">{MOVEMENT_TYPE_LABELS[m.type] || m.type}</strong>
+            </p>
+            <p>
+              Creado:{' '}
+              <span className="tabular-nums">
+                {String(m.created_at || '').slice(0, 16).replace('T', ' ')}
+              </span>
+            </p>
+            <p>
+              Tasa usada: <span className="tabular-nums">{formatNumber(m.rate_used)}</span>
+            </p>
+            <p>
+              Tasa BCV: <span className="tabular-nums">{formatNumber(m.bcv_rate_used)}</span>
+            </p>
+            {Number(m.fee_amount) > 0 && (
+              <p>
+                Comisión:{' '}
+                <Money
+                  amount={m.fee_amount}
+                  currency={m.fee_currency || m.currency}
+                  className="font-medium tabular-nums text-warning"
+                />
+              </p>
+            )}
+            {(m.currency === 'VES' || m.currency === 'USD_BCV') && (
+              <p>
+                Equivalente:{' '}
+                <Money amount={m.amount_usdt} currency="USDT" className="tabular-nums" />
+              </p>
+            )}
+            {legs.map((l) => (
+              <p key={l.id} className="sm:col-span-2">
+                Pata:{' '}
+                {l.account_id
+                  ? accountById.get(l.account_id)?.name || 'Cuenta'
+                  : goalById.get(l.savings_goal_id)?.name || 'Apartado'}{' '}
+                ·{' '}
+                <Money
+                  amount={l.delta}
+                  currency={l.currency}
+                  signed
+                  className={`font-semibold tabular-nums ${
+                    Number(l.delta) >= 0 ? 'text-positive' : 'text-negative'
+                  }`}
+                />
+              </p>
+            ))}
+            {m.debt_amount != null && (
+              <p>
+                Aplicado a deuda:{' '}
+                <Money
+                  amount={m.debt_amount}
+                  currency={debt?.currency || m.currency}
+                  className="tabular-nums"
+                />
+              </p>
+            )}
+            {Number(m.replenish_delta) !== 0 && (
+              <p>
+                Reposición:{' '}
+                <Money
+                  amount={m.replenish_delta}
+                  currency={goal?.currency || m.currency}
+                  signed
+                  className="tabular-nums"
+                />
+              </p>
+            )}
+            {voided && m.voided_at && (
+              <p className="sm:col-span-2">
+                Anulado:{' '}
+                <span className="tabular-nums">
+                  {String(m.voided_at).slice(0, 16).replace('T', ' ')}
+                </span>
+                {m.void_reason ? ` · ${m.void_reason}` : ''}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+})
+
+function formatAccountLabel(account) {
+  if (!account) return 'Cuenta'
+  const name = account.name || 'Cuenta'
+  const currencyLabel = CURRENCY_LABELS[account.currency] || account.currency
+  if (!currencyLabel) return name
+  if (name.includes(currencyLabel) || name.includes(`(${account.currency})`)) {
+    return name
+  }
+  return `${name} (${currencyLabel})`
+}
+
 
 export default function Movements({
   data,
@@ -53,7 +394,6 @@ export default function Movements({
   const { showMethodTag, showCategoryTag } = usePreferences()
   const [showForm, setShowForm] = useState(false)
   const [mode, setMode] = useState('expense')
-  const [showMoreTypes, setShowMoreTypes] = useState(false)
   const [inputMode, setInputMode] = useState('manual')
   const [showFilters, setShowFilters] = useState(false)
   const [filterPeriod, setFilterPeriod] = useState('month')
@@ -145,7 +485,6 @@ export default function Movements({
 
   const openMovementModal = (initialMode = 'expense') => {
     setMode(initialMode)
-    setShowMoreTypes(false)
     setInputMode('manual')
     setShowForm(true)
   }
@@ -203,10 +542,20 @@ export default function Movements({
     exportToCSV(`movimientos-${todayISO()}.csv`, rows)
   }
 
-  const handleRowTouchStart = (e, id) => {
+  // Ref espejo: los handlers de touch se definen una sola vez (dependencias
+  // vacías) para que memo() en MovementRow funcione. Si dependieran del state
+  // swipeOpenId, cambiarían de identidad en cada render y todas las filas se
+  // re-renderizarían al abrir el modal.
+  const swipeOpenIdRef = useRef(null)
+  useEffect(() => {
+    swipeOpenIdRef.current = swipeOpenId
+  }, [swipeOpenId])
+
+  const handleRowTouchStart = useCallback((e, id) => {
     const touch = e.touches?.[0]
     if (!touch) return
-    const base = swipeOpenId === id ? SWIPE_ACTION_WIDTH : 0
+    const current = swipeOpenIdRef.current
+    const base = current === id ? SWIPE_ACTION_WIDTH : 0
     swipeStartRef.current = {
       id,
       x: touch.clientX,
@@ -220,10 +569,10 @@ export default function Movements({
       velocity: 0,
     }
     suppressClickRef.current = false
-    if (swipeOpenId && swipeOpenId !== id) setSwipeOpenId(null)
-  }
+    if (current && current !== id) setSwipeOpenId(null)
+  }, [])
 
-  const handleRowTouchMove = (e, id) => {
+  const handleRowTouchMove = useCallback((e, id) => {
     const start = swipeStartRef.current
     if (start.id !== id) return
     // Multi-touch: se ignora cualquier dedo extra una vez iniciado el gesto.
@@ -262,9 +611,9 @@ export default function Movements({
     }
     start.offset = nextOffset
     setSwipeDrag({ id, offset: nextOffset })
-  }
+  }, [])
 
-  const handleRowTouchEnd = (e, id) => {
+  const handleRowTouchEnd = useCallback((e, id) => {
     const start = swipeStartRef.current
     if (start.id !== id) return
     if (start.moved) {
@@ -280,17 +629,25 @@ export default function Movements({
     setSwipeDrag(null)
     start.id = null
     start.velocity = 0
-  }
+  }, [])
 
-  const handleRowClick = (e, id) => {
+  // Callbacks estables: con identidad nueva en cada render, memo() en
+  // MovementRow no serviría de nada y todas las filas se re-renderizarían.
+  const handleToggleExpand = useCallback((id) => {
     if (suppressClickRef.current) return
-    if (e.target.closest('button')) return
-    if (swipeOpenId === id) {
-      setSwipeOpenId(null)
-      return
-    }
     setExpandedId((prev) => (prev === id ? null : id))
-  }
+  }, [])
+
+  // Tocar una fila con el gesto de anular abierto solo lo cierra.
+  const handleCloseSwipe = useCallback(() => {
+    setSwipeOpenId(null)
+  }, [])
+
+  const handleVoidRequest = useCallback((movement) => {
+    setSwipeOpenId(null)
+    setVoidTarget(movement)
+    setVoidReason('')
+  }, [])
 
   const filtersActive =
     filterPeriod !== 'month' ||
@@ -302,17 +659,6 @@ export default function Movements({
     filterCategory === 'none'
       ? 'Sin categoría'
       : categoryById.get(filterCategory)?.name || 'Categoría'
-
-  const formatAccountLabel = (account) => {
-    if (!account) return 'Cuenta'
-    const name = account.name || 'Cuenta'
-    const currencyLabel = CURRENCY_LABELS[account.currency] || account.currency
-    if (!currencyLabel) return name
-    if (name.includes(currencyLabel) || name.includes(`(${account.currency})`)) {
-      return name
-    }
-    return `${name} (${currencyLabel})`
-  }
 
   return (
     <div className="space-y-4">
@@ -511,297 +857,30 @@ export default function Movements({
                   </span>
                 </div>
                 <div className="divide-y divide-border">
-                  {group.items.map((m) => {
-                    const legs = legsByMovement.get(m.id) || []
-                    const accLegs = legs.filter((l) => l.account_id)
-                    const goalLegs = legs.filter((l) => l.savings_goal_id)
-                    const cat = categoryById.get(m.category_id)
-                    const debt = debtById.get(m.debt_id)
-                    const goal = goalById.get(m.savings_goal_id)
-                    const methodLabel = methodById.get(m.method_id)?.name || m.method_name
-                    const sign = movementSign(m.type)
-                    const voided = m.status === 'voided'
-                    const isExpanded = expandedId === m.id
-                    const typeLabel = MOVEMENT_TYPE_LABELS[m.type] || m.type
-                    const note = String(m.note || '').trim()
-                    const title = note || debt?.creditor || goal?.name || cat?.name || typeLabel
-                    const showTypeInMeta = title !== typeLabel
-                    const accountRoute = accLegs
-                      .map((l) => formatAccountLabel(accountById.get(l.account_id)))
-                      .join(' → ')
-                    const isRoute = m.type === 'transfer' || m.type === 'exchange'
-                    const hasMeta =
-                      showTypeInMeta ||
-                      Boolean(accountRoute) ||
-                      Boolean(goalLegs.length) ||
-                      Boolean(debt)
-                    const visibleMethod = showMethodTag ? methodLabel : ''
-                    const visibleCategory = showCategoryTag ? cat : null
-                    const hasChips = Boolean(visibleMethod || visibleCategory)
-
-                    const signedAmountClass =
-                      sign > 0 ? 'text-positive' : sign < 0 ? 'text-negative' : 'text-ink'
-                    const dragOffset = swipeDrag?.id === m.id ? swipeDrag.offset : null
-                    const swipeOffset =
-                      dragOffset ?? (swipeOpenId === m.id ? SWIPE_ACTION_WIDTH : 0)
-                    const isDragging = dragOffset !== null
-
-                    return (
-                <div key={m.id} className={voided ? 'opacity-60' : ''}>
-                  <div className="relative overflow-hidden sm:overflow-visible">
-                    {!voided && (
-                      <button
-                        type="button"
-                        onClick={() => {
-        setSwipeOpenId(null)
-        setVoidTarget(m)
-        if (!voidTarget || voidTarget.id !== m.id) setVoidReason('')
-                        }}
-                        tabIndex={swipeOpenId === m.id ? 0 : -1}
-                        aria-hidden={swipeOpenId !== m.id}
-                        aria-label="Anular movimiento"
-                        className="absolute inset-y-0 left-0 flex w-[76px] items-center justify-center gap-1.5 bg-negative text-[11px] font-semibold text-white sm:hidden"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                        Anular
-                      </button>
-                    )}
-                    <div
-                      onClick={(e) => handleRowClick(e, m.id)}
-                      onTouchStart={(e) => handleRowTouchStart(e, m.id)}
-                      onTouchMove={(e) => handleRowTouchMove(e, m.id)}
-                      onTouchEnd={(e) => handleRowTouchEnd(e, m.id)}
-                      onTouchCancel={(e) => handleRowTouchEnd(e, m.id)}
-                      style={{ transform: `translateX(${swipeOffset}px)` }}
-                      className={`relative touch-pan-y bg-surface px-4 py-3.5 sm:px-5 sm:hover:bg-surface-subtle/40 ${
-                        isDragging ? '' : 'transition-transform duration-[250ms] ease-[var(--motion-ease-drawer)]'
-                      }`}
-                    >
-                  <div className="flex items-start gap-3">
-                    <div
-                      className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl sm:h-9 sm:w-9 ${
-                        m.type === 'income' || m.type === 'debt_collection' || m.type === 'savings_withdrawal'
-                          ? 'bg-positive-soft text-positive'
-                          : m.type === 'transfer' || m.type === 'exchange' || m.type === 'adjustment_in' || m.type === 'adjustment_out'
-                          ? 'bg-accent-soft text-accent'
-                          : 'bg-negative-soft text-negative'
-                      }`}
-                    >
-                      {m.type === 'exchange' || m.type === 'transfer' ? (
-                        <ArrowLeftRight className="h-4 w-4" />
-                      ) : sign > 0 ? (
-                        <Plus className="h-4 w-4" />
-                      ) : (
-                        <Minus className="h-4 w-4" />
-                      )}
-                    </div>
-
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                          <p
-                            className={`min-w-0 break-words text-sm font-semibold leading-snug text-ink ${
-                              voided ? 'line-through' : ''
-                            }`}
-                          >
-                            {title}
-                          </p>
-                          {voided && (
-                            <span className="shrink-0 rounded-md bg-negative-soft px-1.5 py-0.5 text-[10px] font-semibold text-negative">
-                              Anulado
-                            </span>
-                          )}
-                          {m.frequency && m.frequency !== 'once' && (
-                            <span className="shrink-0 rounded-md bg-surface-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                              {m.frequency}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex shrink-0 items-start gap-1 sm:gap-2">
-                          <div className="text-right">
-                            <p
-                              className={`whitespace-nowrap text-sm font-semibold tabular-nums ${signedAmountClass}`}
-                            >
-                              <Money
-                                amount={sign < 0 ? -Math.abs(Number(m.amount) || 0) : Math.abs(Number(m.amount) || 0)}
-                                currency={m.currency}
-                                signed={sign !== 0}
-                              />
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setExpandedId(isExpanded ? null : m.id)}
-                            aria-label="Ver detalle"
-                            title={isExpanded ? 'Ocultar detalle' : 'Ver detalle'}
-                            className="hidden rounded-lg p-1 text-ink-subtle transition hover:bg-surface-subtle hover:text-ink sm:inline-flex"
-                          >
-                            {isExpanded ? (
-                              <ChevronUp className="h-4 w-4" />
-                            ) : (
-                              <ChevronDown className="h-4 w-4" />
-                            )}
-                          </button>
-                          {!voided && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setVoidTarget(m)
-                                setVoidReason('')
-                              }}
-                              aria-label="Anular movimiento"
-                              title="Anular movimiento"
-                              className="hidden rounded-lg p-1 text-ink-subtle transition hover:bg-negative-soft hover:text-negative sm:inline-flex"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {hasMeta && (
-                        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 break-words text-xs text-ink-subtle">
-                          {showTypeInMeta && <span>{typeLabel}</span>}
-                          {showTypeInMeta && (accountRoute || goalLegs.length > 0 || debt) && (
-                            <span aria-hidden="true">·</span>
-                          )}
-                          {accountRoute && (
-                            <span className={isRoute ? 'font-medium text-ink-muted' : ''}>
-                              {accountRoute}
-                            </span>
-                          )}
-                          {goalLegs.length > 0 && goal && (
-                            <>
-                              {accountRoute && <span aria-hidden="true">·</span>}
-                              <span>{goal.name}</span>
-                            </>
-                          )}
-                          {goalLegs.length > 0 && !goal && (
-                            <>
-                              {accountRoute && <span aria-hidden="true">·</span>}
-                              <span>Apartado</span>
-                            </>
-                          )}
-                          {debt && (
-                            <>
-                              {(accountRoute || goalLegs.length > 0) && (
-                                <span aria-hidden="true">·</span>
-                              )}
-                              <span>
-                                {debt.creditor} ({debt.direction === 'receivable' ? 'por cobrar' : 'por pagar'})
-                              </span>
-                            </>
-                          )}
-                        </p>
-                      )}
-
-                      {hasChips && (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {visibleMethod && (
-                            <span className="rounded-md bg-surface-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                              {visibleMethod}
-                            </span>
-                          )}
-                          {visibleCategory && (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-surface-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                              <span
-                                className="h-1.5 w-1.5 rounded-full"
-                                style={{ backgroundColor: visibleCategory.color || '#667085' }}
-                              />
-                              {visibleCategory.name}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                    </div>
-                  </div>
-
-                  {isExpanded && (
-                    <div className="bg-surface px-4 pb-3.5 sm:px-5">
-                    <div className="grid gap-1.5 rounded-xl bg-surface-subtle/60 p-3 text-[11px] text-ink-muted sm:grid-cols-2">
-                      <p>
-                        Tipo: <strong className="text-ink">{MOVEMENT_TYPE_LABELS[m.type] || m.type}</strong>
-                      </p>
-                      <p>
-                        Creado: <span className="tabular-nums">{String(m.created_at || '').slice(0, 16).replace('T', ' ')}</span>
-                      </p>
-                      <p>
-                        Tasa usada: <span className="tabular-nums">{formatNumber(m.rate_used)}</span>
-                      </p>
-                      <p>
-                        Tasa BCV: <span className="tabular-nums">{formatNumber(m.bcv_rate_used)}</span>
-                      </p>
-                      {Number(m.fee_amount) > 0 && (
-                        <p>
-                          Comisión:{' '}
-                          <Money
-                            amount={m.fee_amount}
-                            currency={m.fee_currency || m.currency}
-                            className="font-medium tabular-nums text-warning"
-                          />
-                        </p>
-                      )}
-                      {(m.currency === 'VES' || m.currency === 'USD_BCV') && (
-                        <p>
-                          Equivalente:{' '}
-                          <Money
-                            amount={m.amount_usdt}
-                            currency="USDT"
-                            className="tabular-nums"
-                          />
-                        </p>
-                      )}
-                      {legs.map((l) => (
-                        <p key={l.id} className="sm:col-span-2">
-                          Pata:{' '}
-                          {l.account_id
-                            ? accountById.get(l.account_id)?.name || 'Cuenta'
-                            : goalById.get(l.savings_goal_id)?.name || 'Apartado'}{' '}
-                          ·{' '}
-                          <Money
-                            amount={l.delta}
-                            currency={l.currency}
-                            signed
-                            className={`font-semibold tabular-nums ${Number(l.delta) >= 0 ? 'text-positive' : 'text-negative'}`}
-                          />
-                        </p>
-                      ))}
-                      {m.debt_amount != null && (
-                        <p>
-                          Aplicado a deuda:{' '}
-                          <Money
-                            amount={m.debt_amount}
-                            currency={debt?.currency || m.currency}
-                            className="tabular-nums"
-                          />
-                        </p>
-                      )}
-                      {Number(m.replenish_delta) !== 0 && (
-                        <p>
-                          Reposición:{' '}
-                          <Money
-                            amount={m.replenish_delta}
-                            currency={goal?.currency || m.currency}
-                            signed
-                            className="tabular-nums"
-                          />
-                        </p>
-                      )}
-                      {voided && m.voided_at && (
-                        <p className="sm:col-span-2">
-                          Anulado: <span className="tabular-nums">{String(m.voided_at).slice(0, 16).replace('T', ' ')}</span>
-                          {m.void_reason ? ` · ${m.void_reason}` : ''}
-                        </p>
-                      )}
-                    </div>
-                    </div>
-                  )}
-                </div>
-                    )
-                  })}
+                  {group.items.map((m) => (
+                    <MovementRow
+                      key={m.id}
+                      m={m}
+                      legs={legsByMovement.get(m.id) || EMPTY_LEGS}
+                      cat={categoryById.get(m.category_id)}
+                      debt={debtById.get(m.debt_id)}
+                      goal={goalById.get(m.savings_goal_id)}
+                      methodLabel={methodById.get(m.method_id)?.name || m.method_name}
+                      accountById={accountById}
+                      goalById={goalById}
+                      showMethodTag={showMethodTag}
+                      showCategoryTag={showCategoryTag}
+                      isExpanded={expandedId === m.id}
+                      isSwiped={swipeOpenId === m.id}
+                      dragOffset={swipeDrag?.id === m.id ? swipeDrag.offset : null}
+                      onToggleExpand={handleToggleExpand}
+                      onCloseSwipe={handleCloseSwipe}
+                      onVoid={handleVoidRequest}
+                      onTouchStart={handleRowTouchStart}
+                      onTouchMove={handleRowTouchMove}
+                      onTouchEnd={handleRowTouchEnd}
+                    />
+                  ))}
                 </div>
               </section>
             ))}
@@ -861,8 +940,8 @@ export default function Movements({
 
             {inputMode === 'manual' ? (
               <>
-                <div className="mb-4 space-y-1.5">
-                  <div className="grid grid-cols-3 gap-1 rounded-xl bg-surface-subtle p-1 text-[11px] font-medium">
+                <div className="mb-4">
+                  <div className="grid grid-cols-4 gap-1 rounded-xl bg-surface-subtle p-1 text-[11px] font-medium">
                     {TYPE_GROUPS.map((g) => {
                       const Icon = g.icon
                       const active = mode === g.id
@@ -870,10 +949,7 @@ export default function Movements({
                         <button
                           key={g.id}
                           type="button"
-                          onClick={() => {
-                            setMode(g.id)
-                            setShowMoreTypes(false)
-                          }}
+                          onClick={() => setMode(g.id)}
                           className={`flex items-center justify-center gap-1 rounded-lg py-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                             active
                               ? 'bg-surface text-ink shadow-xs'
@@ -886,51 +962,6 @@ export default function Movements({
                       )
                     })}
                   </div>
-
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      {mode === 'transfer' && (
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-accent-soft px-2.5 py-1 text-[11px] font-medium text-ink">
-                          <ArrowLeftRight className="h-3 w-3" />
-                          Entre cuentas
-                        </span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowMoreTypes((prev) => !prev)}
-                      aria-expanded={showMoreTypes}
-                      className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-muted transition hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                    >
-                      Más
-                      <ChevronDown
-                        className={`h-3 w-3 transition-transform ${
-                          showMoreTypes ? 'rotate-180' : ''
-                        }`}
-                        aria-hidden="true"
-                      />
-                    </button>
-                  </div>
-
-                  {showMoreTypes && (
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMode('transfer')
-                          setShowMoreTypes(false)
-                        }}
-                        className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                          mode === 'transfer'
-                            ? 'border-accent/40 bg-accent-soft text-ink'
-                            : 'border-border bg-surface text-ink-muted hover:border-border-strong hover:text-ink'
-                        }`}
-                      >
-                        <ArrowLeftRight className="h-3.5 w-3.5" />
-                        Entre cuentas
-                      </button>
-                    </div>
-                  )}
                 </div>
 
                 <MovementForm
