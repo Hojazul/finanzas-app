@@ -64,6 +64,7 @@ export default function SettingsModal({
   actions,
   lastSavedAt,
   lastLoadMs = null,
+  loadingData = false,
 }) {
   const formatRateInput = (val) => {
     const n = Number(val)

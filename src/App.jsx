@@ -15,6 +15,7 @@ import AuthModal from './components/AuthModal'
 import SettingsModal from './components/SettingsModal'
 import ToastContainer from './components/Toast'
 import LoadingOverlay from './components/LoadingOverlay'
+import ErrorBoundary from './components/ErrorBoundary'
 import Dashboard from './components/Dashboard'
 import Movements from './components/Movements'
 import Debts from './components/Debts'
@@ -180,6 +181,7 @@ export default function App() {
   }, [refreshRates])
 
   return (
+    <ErrorBoundary>
     <PrivacyProvider hideAmounts={hideAmounts}>
     <PreferencesProvider value={preferencesValue}>
     <div className="min-h-screen bg-bg pb-24 text-ink sm:pb-12">
@@ -289,41 +291,49 @@ export default function App() {
       </nav>
 
       {showSettings && (
-        <SettingsModal
-          onClose={() => setShowSettings(false)}
-          rates={rates}
-          manualRate={manualRate}
-          onManualRate={(val) => {
-            setManualRate(val)
-            addToast(val === null ? 'Tasa automática restaurada' : `Tasa manual: ${formatNumber(val)} Bs.`)
-          }}
-          onRefreshRate={async () => {
-            setManualRate(null)
-            await refreshRates()
-            addToast('Tasas actualizadas')
-          }}
-          loadingRate={loadingRate}
-          theme={theme}
-          onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-          user={user}
-          onOpenAuth={() => setShowAuth(true)}
-          onSignOut={() => {
-            supabase?.auth.signOut()
-            addToast('Sesión cerrada')
-          }}
-          data={data}
-          actions={actions}
-          lastSavedAt={lastSavedAt}
-          lastLoadMs={lastLoadMs}
-        />
+        <ErrorBoundary>
+          <SettingsModal
+            onClose={() => setShowSettings(false)}
+            rates={rates}
+            manualRate={manualRate}
+            onManualRate={(val) => {
+              setManualRate(val)
+              addToast(val === null ? 'Tasa automática restaurada' : `Tasa manual: ${formatNumber(val)} Bs.`)
+            }}
+            onRefreshRate={async () => {
+              setManualRate(null)
+              await refreshRates()
+              addToast('Tasas actualizadas')
+            }}
+            loadingRate={loadingRate}
+            theme={theme}
+            onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+            user={user}
+            onOpenAuth={() => setShowAuth(true)}
+            onSignOut={() => {
+              supabase?.auth.signOut()
+              addToast('Sesión cerrada')
+            }}
+            data={data}
+            actions={actions}
+            lastSavedAt={lastSavedAt}
+            lastLoadMs={lastLoadMs}
+            loadingData={loadingData}
+          />
+        </ErrorBoundary>
       )}
 
-      {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
+      {showAuth && (
+        <ErrorBoundary>
+          <AuthModal onClose={() => setShowAuth(false)} />
+        </ErrorBoundary>
+      )}
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       <LoadingOverlay open={firstLoad} />
     </div>
     </PreferencesProvider>
     </PrivacyProvider>
+    </ErrorBoundary>
   )
 }
